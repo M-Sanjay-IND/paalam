@@ -1,4 +1,5 @@
-// Paalam front end. Plain ES modules, no build step.
+// Paalam: sign-in, private real-time chats, translated text and voice, call prep.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordWav } from "./recorder.js";
 
 const LANGS = {
@@ -14,43 +15,7 @@ const LANGS = {
   "pa-IN": "Punjabi",
   "od-IN": "Odia",
 };
-// Bulbul v3 speakers used for each voice choice.
 const VOICE = { Male: "shubh", Female: "ishita" };
-const STORE = "paalam.v1";
-const DAY = 86400000;
-
-// ---------- state ----------
-function defaultState() {
-  return {
-    me: { myName: "", myLanguage: "en-IN", myGender: "Male", apiKey: "" },
-    members: [
-      {
-        id: crypto.randomUUID(),
-        name: "Paati",
-        relation: "Grandmother",
-        language: "ta-IN",
-        gender: "Female",
-        cadence: 3,
-        notes: "Lives in Madurai. Loves cooking and temple festivals. Had knee pain this winter.",
-        lastTalked: new Date(Date.now() - 5 * DAY).toISOString(),
-        memories: [],
-        calls: [],
-      },
-    ],
-  };
-}
-let state = load();
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && s.me && Array.isArray(s.members)) return s;
-  } catch {}
-  return defaultState();
-}
-function save() {
-  localStorage.setItem(STORE, JSON.stringify(state));
-}
-const byId = (id) => state.members.find((m) => m.id === id);
 
 // ---------- helpers ----------
 const $ = (sel) => document.querySelector(sel);
@@ -62,20 +27,27 @@ function toast(msg, isError = false) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.add("hidden"), isError ? 6000 : 2800);
 }
-async function api(path, body) {
-  const headers = { "Content-Type": "application/json" };
-  if (state.me.apiKey) headers["x-sarvam-key"] = state.me.apiKey;
-  const res = await fetch(`/api/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({ error: `Server error ${res.status}` }));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
+const initial = (name) => (name || "?").trim()[0]?.toUpperCase() || "?";
+function timeLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
+const blobToBase64 = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
 function audioUrl(b64, codec = "wav") {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return URL.createObjectURL(new Blob([bytes], { type: codec === "mp3" ? "audio/mpeg" : "audio/wav" }));
 }
+
 // One shared player, unlocked on the first tap, so phones allow playback after a network call.
 const player = new Audio();
 let unlocked = false;
@@ -89,350 +61,459 @@ document.addEventListener(
   },
   { capture: true }
 );
-function play(url) {
+function play(url, onEnd) {
   if (!url) return;
   player.pause();
   player.src = url;
-  player.play().catch(() => toast("Tap replay to hear it"));
+  player.onended = onEnd || null;
+  player.play().catch(() => toast("Tap play again to hear it"));
 }
-function daysSince(iso) {
-  return iso ? Math.floor((Date.now() - new Date(iso).getTime()) / DAY) : null;
-}
-function ago(iso) {
-  const d = daysSince(iso);
-  if (d === null) return "Not talked yet";
-  if (d === 0) return "Talked today";
-  if (d === 1) return "Talked yesterday";
-  return `Talked ${d} days ago`;
-}
-const isDue = (m) => daysSince(m.lastTalked) === null || daysSince(m.lastTalked) >= Number(m.cadence || 3);
-const blobToBase64 = (blob) =>
-  new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",")[1]);
-    r.onerror = reject;
-    r.readAsDataURL(blob);
-  });
 
-// ---------- routing ----------
-let activeId = null;
-function go(view, id) {
-  if (id) activeId = id;
-  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
-  window.scrollTo({ top: 0 });
-  if (view === "home") renderHome();
-  if (view === "talk") openTalk();
-  if (view === "prep") openPrep();
-  if (view === "postcard") openPostcard();
-  if (view === "settings") openSettings();
+// ---------- setup ----------
+const cfg = await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
+if (!cfg.supabaseUrl) {
+  document.body.innerHTML = `<p style="padding:24px">Paalam isn't configured yet: ${esc(cfg.error || "missing server settings")}.</p>`;
+  throw new Error("missing config");
 }
-document.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-go]");
-  if (el) go(el.dataset.go, el.dataset.id);
-});
+const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+
+async function api(path, body) {
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`/api/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const out = await res.json().catch(() => ({ error: `Server error ${res.status}` }));
+  if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
+  return out;
+}
 
 document.querySelectorAll(".lang-select").forEach((sel) => {
   sel.innerHTML = Object.entries(LANGS).map(([c, n]) => `<option value="${c}">${n}</option>`).join("");
 });
 
-// ---------- home ----------
-function renderHome() {
-  const list = $("#member-list");
-  if (!state.members.length) {
-    list.innerHTML = `<div class="empty">Add a grandparent, parent or friend you want to talk to more.</div>`;
-  } else {
-    const sorted = [...state.members].sort((a, b) => (daysSince(b.lastTalked) ?? 999) - (daysSince(a.lastTalked) ?? 999));
-    list.innerHTML = sorted
-      .map(
-        (m) => `
-      <article class="member">
-        <div class="avatar">${esc(m.name[0] || "?")}</div>
-        <div>
-          <div class="name">${esc(m.name)} <span class="badge">${esc(LANGS[m.language])}</span>
-            ${isDue(m) ? `<span class="badge due">Call due</span>` : ""}
-            <button class="edit" data-edit="${m.id}">Edit</button></div>
-          <div class="meta">${esc(m.relation || "Family")} · ${ago(m.lastTalked)} · ${m.memories.length} memories</div>
-          <div class="actions">
-            <button class="btn primary small" data-go="talk" data-id="${m.id}">Talk</button>
-            <button class="btn small" data-go="prep" data-id="${m.id}">Prep call</button>
-            <button class="btn small" data-go="postcard" data-id="${m.id}">Voice note</button>
-          </div>
-        </div>
-      </article>`
-      )
-      .join("");
-  }
-  const due = state.members.filter(isDue);
-  const banner = $("#due-banner");
-  if (due.length) {
-    banner.textContent =
-      due.length === 1
-        ? `${due[0].name} is due a call. ${ago(due[0].lastTalked)}.`
-        : `${due.length} people are due a call: ${due.map((m) => m.name).join(", ")}.`;
-    banner.classList.remove("hidden");
-  } else banner.classList.add("hidden");
+// ---------- state ----------
+let me = null; // my profile row
+let chats = []; // [{id, other, last}]
+let activeChat = null;
+let messages = [];
+let channel = null;
+
+function show(view) {
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
+  window.scrollTo({ top: 0 });
 }
-$("#member-list").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-edit]");
-  if (b) openMemberDialog(b.dataset.edit);
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-back]");
+  if (!b) return;
+  if (b.dataset.back === "chat" && activeChat) return openChat(activeChat.id);
+  goChats();
 });
 
-// ---------- member dialog ----------
-const dialog = $("#member-dialog");
-let editingId = null;
-function openMemberDialog(id) {
-  editingId = id || null;
-  const f = $("#member-form");
-  f.reset();
-  $("#member-dialog-title").textContent = id ? "Edit" : "Add someone";
-  $("#delete-member").classList.toggle("hidden", !id);
-  if (id) {
-    const m = byId(id);
-    for (const k of ["name", "relation", "language", "gender", "cadence", "notes"]) f.elements[k].value = m[k] ?? "";
-  } else f.elements.language.value = "ta-IN";
-  dialog.showModal();
-}
-$("#add-member").addEventListener("click", () => openMemberDialog());
-dialog.addEventListener("close", () => {
-  if (dialog.returnValue !== "save") return;
-  const f = $("#member-form");
-  const data = Object.fromEntries(new FormData(f).entries());
-  data.cadence = Number(data.cadence);
-  if (editingId) Object.assign(byId(editingId), data);
-  else state.members.push({ id: crypto.randomUUID(), ...data, lastTalked: null, memories: [], calls: [] });
-  save();
-  renderHome();
-});
-$("#delete-member").addEventListener("click", () => {
-  if (!editingId || !confirm("Remove this person and their memories?")) return;
-  state.members = state.members.filter((m) => m.id !== editingId);
-  save();
-  dialog.close("cancel");
-  renderHome();
-});
-
-// ---------- talk (live bridge) ----------
-let turns = [];
-let busy = false;
-let recorder = null;
-
-function openTalk() {
-  const m = byId(activeId);
-  if (!m) return go("home");
-  turns = [];
-  $("#talk-title").textContent = `Talking with ${m.name}`;
-  $("#talk-langs").textContent = `You speak ${LANGS[state.me.myLanguage]} · ${m.name} hears ${LANGS[m.language]}`;
-  $("#talk-avatar").textContent = m.name[0] || "?";
-  $("#type-who").options[1].textContent = m.name;
-  $("#type-who").value = "me";
-  $("#type-input").placeholder = `Message in ${LANGS[state.me.myLanguage]}`;
-  $("#call-summary").classList.add("hidden");
-  $("#end-call").disabled = false;
-  renderConversation();
-}
-function renderConversation() {
-  const box = $("#conversation");
-  if (!turns.length) {
-    box.innerHTML = `<div class="empty">Type or record a message. Paalam says it aloud in the other language.</div>`;
-    return;
-  }
-  box.innerHTML = turns
-    .map(
-      (t, i) => `<div class="bubble ${t.who}">
-        <div class="orig">${esc(t.original)}</div>
-        <div class="trans">${esc(t.translated)}</div>
-        ${t.url ? `<button class="play" data-play="${i}">▶ replay</button>` : ""}
-      </div>`
-    )
-    .join("");
-  box.scrollTop = box.scrollHeight;
-}
-$("#conversation").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-play]");
-  if (b) play(turns[Number(b.dataset.play)].url);
-});
-
-function setStage(step) {
-  const stage = $("#stage");
-  const order = ["hear", "translate", "speak"];
-  if (!step) return stage.classList.add("hidden");
-  stage.classList.remove("hidden");
-  const idx = order.indexOf(step);
-  stage.querySelectorAll("span").forEach((s, i) => {
-    s.classList.toggle("on", i === idx);
-    s.classList.toggle("done", i < idx);
-  });
-}
-function setMicsDisabled(on) {
-  $("#mic-btn").disabled = on && !$("#mic-btn").classList.contains("recording");
-}
-
-async function toggleMic(who) {
-  const m = byId(activeId);
-  const btn = $("#mic-btn");
-  if (recorder) {
-    if (recorder.who !== who) return;
-    const r = recorder;
-    recorder = null;
-    btn.classList.remove("recording");
-    const wav = await r.stop();
-    return sendTurn(who, wav);
-  }
-  if (busy) return;
+// ---------- auth ----------
+let mode = "signin";
+document.querySelectorAll(".tab").forEach((t) =>
+  t.addEventListener("click", () => {
+    mode = t.dataset.mode;
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    document.querySelector(".signup-only").classList.toggle("hidden", mode !== "signup");
+    $("#auth-submit").textContent = mode === "signup" ? "Create account" : "Sign in";
+    $("#auth-form").elements.password.autocomplete = mode === "signup" ? "new-password" : "current-password";
+  })
+);
+$("#auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const btn = $("#auth-submit");
+  btn.disabled = true;
   try {
-    const r = await recordWav({ maxSeconds: 28, onAutoStop: () => toggleMic(who) });
-    r.who = who;
-    recorder = r;
-    btn.classList.add("recording");
-    setMicsDisabled(true);
-  } catch (err) {
-    toast("Microphone not available: " + err.message, true);
-  }
-}
-$("#mic-btn").addEventListener("click", () => toggleMic(recorder ? recorder.who : $("#type-who").value));
-$("#type-who").addEventListener("change", () => {
-  const m = byId(activeId);
-  const lang = $("#type-who").value === "me" ? state.me.myLanguage : m.language;
-  $("#type-input").placeholder = `Message in ${LANGS[lang]}`;
-});
-
-function langsFor(who) {
-  const m = byId(activeId);
-  return who === "me"
-    ? { from: state.me.myLanguage, to: m.language, fromGender: state.me.myGender, toVoice: VOICE[state.me.myGender] }
-    : { from: m.language, to: state.me.myLanguage, fromGender: m.gender, toVoice: VOICE[m.gender] };
-}
-
-async function sendTurn(who, wavBlob) {
-  busy = true;
-  setMicsDisabled(true);
-  setStage("hear");
-  const t1 = setTimeout(() => setStage("translate"), 1400);
-  const t2 = setTimeout(() => setStage("speak"), 2600);
-  try {
-    const audio = await blobToBase64(wavBlob);
-    const res = await api("bridge", { audio, ...langsFor(who) });
-    if (!res.transcript) {
-      toast("Didn't catch that. Try again a little closer.");
+    if (mode === "signup") {
+      const { data, error } = await sb.auth.signUp({
+        email: f.email.value.trim(),
+        password: f.password.value,
+        options: { data: { name: f.name.value.trim() }, emailRedirectTo: location.origin },
+      });
+      if (error) throw error;
+      if (!data.session) {
+        const note = $("#auth-note");
+        note.textContent = "Check your email and tap the confirmation link, then sign in here.";
+        note.classList.remove("hidden");
+      }
     } else {
-      const url = res.audio ? audioUrl(res.audio, res.codec) : null;
-      turns.push({ who, original: res.transcript, translated: res.translation, url, mine: who === "me" ? res.transcript : res.translation });
-      renderConversation();
-      play(url);
+      const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
+      if (error) throw error;
     }
   } catch (err) {
     toast(err.message, true);
   } finally {
-    clearTimeout(t1);
-    clearTimeout(t2);
-    setStage(null);
-    busy = false;
-    setMicsDisabled(false);
+    btn.disabled = false;
   }
+});
+$("#google-btn").addEventListener("click", async () => {
+  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin } });
+  if (error) toast(error.message.includes("not enabled") ? "Google sign-in isn't switched on yet. Use email for now." : error.message, true);
+});
+$("#sign-out").addEventListener("click", async () => {
+  await sb.auth.signOut();
+});
+
+sb.auth.onAuthStateChange((_event, session) => {
+  setTimeout(() => (session ? enter(session.user) : leave()), 0);
+});
+
+let entering = null;
+async function enter(user) {
+  if (me && me.id === user.id) return;
+  if (entering === user.id) return;
+  entering = user.id;
+  let { data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  if (!profile) {
+    // The sign-up trigger normally makes this row; wait a moment and try once more.
+    await new Promise((r) => setTimeout(r, 800));
+    ({ data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
+  }
+  me = profile || { id: user.id, email: user.email, name: user.email.split("@")[0], language: "en-IN", gender: "Male" };
+  $("#view-auth").classList.remove("active");
+  $("#shell").classList.remove("hidden");
+  $(".me-avatar").textContent = initial(me.name);
+  entering = null;
+  subscribe();
+  const firstTime = !localStorage.getItem(`paalam.seen.${me.id}`);
+  if (firstTime) {
+    localStorage.setItem(`paalam.seen.${me.id}`, "1");
+    openProfile();
+    toast("Pick your language and voice first");
+  } else goChats();
+}
+function leave() {
+  me = null;
+  chats = [];
+  activeChat = null;
+  if (channel) sb.removeChannel(channel);
+  channel = null;
+  $("#shell").classList.add("hidden");
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  $("#view-auth").classList.add("active");
 }
 
-$("#type-form").addEventListener("submit", async (e) => {
+// ---------- profile ----------
+function openProfile() {
+  const f = $("#profile-form").elements;
+  f.name.value = me.name || "";
+  f.language.value = me.language;
+  f.gender.value = me.gender;
+  $("#profile-email").textContent = `Signed in as ${me.email}`;
+  show("profile");
+}
+$("#open-profile").addEventListener("click", openProfile);
+$("#profile-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const text = $("#type-input").value.trim();
-  if (!text || busy) return;
-  const who = $("#type-who").value;
-  const l = langsFor(who);
-  busy = true;
-  setMicsDisabled(true);
-  setStage("translate");
+  const f = e.target.elements;
+  const patch = { name: f.name.value.trim(), language: f.language.value, gender: f.gender.value };
+  const { error } = await sb.from("profiles").update(patch).eq("id", me.id);
+  if (error) return toast(error.message, true);
+  Object.assign(me, patch);
+  $(".me-avatar").textContent = initial(me.name);
+  toast("Saved");
+  goChats();
+});
+
+// ---------- chat list ----------
+async function loadChats() {
+  const { data: mine, error } = await sb.from("members").select("conversation_id").eq("user_id", me.id);
+  if (error) return toast(error.message, true);
+  const ids = mine.map((m) => m.conversation_id);
+  if (!ids.length) return (chats = []);
+  const [{ data: others }, { data: lasts }] = await Promise.all([
+    sb.from("members").select("conversation_id, profiles(id, name, email, language, gender)").in("conversation_id", ids).neq("user_id", me.id),
+    sb.from("messages").select("*").in("conversation_id", ids).order("created_at", { ascending: false }).limit(200),
+  ]);
+  chats = ids.map((id) => ({
+    id,
+    other: (others || []).find((o) => o.conversation_id === id)?.profiles,
+    last: (lasts || []).find((m) => m.conversation_id === id) || null,
+  }));
+  chats.sort((a, b) => (b.last?.created_at || "").localeCompare(a.last?.created_at || ""));
+}
+function previewText(m) {
+  if (!m) return "Say hello";
+  const text = m.sender_id === me.id ? m.body : m.translated_lang === me.language && m.translated ? m.translated : m.body;
+  return (m.sender_id === me.id ? "You: " : "") + (m.kind === "voice" ? "🎤 " : "") + text;
+}
+function renderChats() {
+  const list = $("#chat-list");
+  if (!chats.length) {
+    list.innerHTML = `<div class="empty">No chats yet. Start one with a family member's email above.</div>`;
+    return;
+  }
+  list.innerHTML = chats
+    .map(
+      (c) => `<button class="chat-row" data-chat="${c.id}">
+        <div class="avatar">${esc(initial(c.other?.name))}</div>
+        <div class="chat-row-main">
+          <div class="chat-row-top"><strong>${esc(c.other?.name || "Unknown")}</strong><span class="muted small">${c.last ? timeLabel(c.last.created_at) : ""}</span></div>
+          <div class="chat-row-sub"><span class="badge">${esc(LANGS[c.other?.language] || "")}</span><span class="preview">${esc(previewText(c.last))}</span></div>
+        </div>
+      </button>`
+    )
+    .join("");
+}
+$("#chat-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-chat]");
+  if (b) openChat(b.dataset.chat);
+});
+async function goChats() {
+  activeChat = null;
+  show("chats");
+  await loadChats();
+  renderChats();
+}
+$("#back-to-chats").addEventListener("click", goChats);
+$("#new-chat").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("#new-chat-email").value.trim();
+  const { data, error } = await sb.rpc("start_conversation", { other_email: email });
+  if (error) return toast(error.message, true);
+  $("#new-chat-email").value = "";
+  await loadChats();
+  openChat(data);
+});
+
+// ---------- one chat ----------
+async function openChat(id) {
+  if (!chats.find((c) => c.id === id)) await loadChats();
+  activeChat = chats.find((c) => c.id === id);
+  if (!activeChat) return toast("Chat not found", true);
+  const o = activeChat.other;
+  $("#chat-avatar").textContent = initial(o.name);
+  $("#chat-name").textContent = `Talking with ${o.name}`;
+  $("#chat-langs").textContent = `You write ${LANGS[me.language]} · ${o.name} reads ${LANGS[o.language]}`;
+  $("#composer-input").placeholder = `Message in ${LANGS[me.language]}`;
+  show("chat");
+  $("#messages").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("messages").select("*").eq("conversation_id", id).order("created_at").limit(300);
+  if (error) return toast(error.message, true);
+  messages = data;
+  renderMessages();
+}
+
+// What I should see for a message: the version in my language first, the other one under it.
+function views(m) {
+  const mine = m.sender_id === me.id;
+  if (mine) return { main: m.body, sub: m.translated, mainLang: m.body_lang, subLang: m.translated_lang };
+  if (m.translated && m.translated_lang === me.language) return { main: m.body, sub: m.translated, mainLang: m.body_lang, subLang: m.translated_lang, hearText: m.translated, hearLang: m.translated_lang };
+  return { main: m.body, sub: "", mainLang: m.body_lang, subLang: m.body_lang };
+}
+function bars(seed) {
+  let h = 0;
+  for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  let out = "";
+  for (let i = 0; i < 28; i++) {
+    h = (h * 1103515245 + 12345) >>> 0;
+    out += `<i style="height:${6 + (h % 18)}px"></i>`;
+  }
+  return out;
+}
+function messageHtml(m) {
+  const mine = m.sender_id === me.id;
+  const v = views(m);
+  const voice = m.kind === "voice" ? `<button class="voice" data-hear="${m.id}" aria-label="Play voice"><span class="pp">▶</span><span class="wave">${bars(m.id)}</span></button>` : "";
+  return `<div class="bubble ${mine ? "me" : "them"}" data-id="${m.id}">
+      ${voice}
+      <div class="orig">${esc(v.main)}</div>
+      ${v.sub ? `<div class="trans">${esc(v.sub)}</div>` : ""}
+      <div class="meta">${m.kind !== "voice" ? `<button class="hear" data-hear="${m.id}">🔊</button>` : ""}<span>${timeLabel(m.created_at)}</span></div>
+    </div>`;
+}
+function renderMessages() {
+  const box = $("#messages");
+  box.innerHTML = messages.length
+    ? messages.map(messageHtml).join("")
+    : `<div class="empty">Say hello to ${esc(activeChat.other.name)}. They'll read it in ${esc(LANGS[activeChat.other.language])}.</div>`;
+  box.scrollTop = box.scrollHeight;
+  window.scrollTo({ top: document.body.scrollHeight });
+}
+
+const audioCache = new Map();
+$("#messages").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-hear]");
+  if (!b) return;
+  const m = messages.find((x) => String(x.id) === b.dataset.hear);
+  if (!m) return;
+  const mine = m.sender_id === me.id;
+  // You hear it in your language: their words translated, or your own words as you said them.
+  const text = mine ? m.body : m.translated_lang === me.language && m.translated ? m.translated : m.body;
+  const lang = mine ? m.body_lang : m.translated_lang === me.language && m.translated ? m.translated_lang : m.body_lang;
+  const gender = mine ? me.gender : activeChat.other.gender;
+  const key = `${m.id}:${lang}`;
+  b.classList.add("playing");
   try {
-    const res = await api("speak", { text, from: l.from, to: l.to, voice: l.toVoice, gender: l.fromGender });
-    const url = audioUrl(res.audio, res.codec);
-    turns.push({ who, original: text, translated: res.translation, url, mine: who === "me" ? text : res.translation });
-    $("#type-input").value = "";
-    renderConversation();
-    play(url);
+    if (!audioCache.has(key)) {
+      const res = await api("speak", { text, to: lang, voice: VOICE[gender], skipTranslate: true });
+      audioCache.set(key, audioUrl(res.audio, res.codec));
+    }
+    play(audioCache.get(key), () => b.classList.remove("playing"));
   } catch (err) {
+    b.classList.remove("playing");
     toast(err.message, true);
-  } finally {
-    setStage(null);
-    busy = false;
-    setMicsDisabled(false);
   }
 });
 
-$("#end-call").addEventListener("click", async () => {
-  const m = byId(activeId);
-  if (recorder) return toast("Stop the recording first");
-  m.lastTalked = new Date().toISOString();
-  m.calls.push({ date: m.lastTalked, turns: turns.length });
-  save();
-  if (!turns.some((t) => t.who === "them")) {
-    toast(`Saved. ${m.name}'s call is logged for today.`);
-    return go("home");
+async function sendMessage(text, kind) {
+  const o = activeChat.other;
+  let translated = text;
+  if (o.language !== me.language) {
+    const res = await api("translate", { text, from: me.language, to: o.language, gender: me.gender });
+    translated = res.translation;
   }
-  const btn = $("#end-call");
-  btn.disabled = true;
-  btn.textContent = "Saving…";
+  const { error } = await sb.from("messages").insert({
+    conversation_id: activeChat.id,
+    sender_id: me.id,
+    kind,
+    body: text,
+    body_lang: me.language,
+    translated,
+    translated_lang: o.language,
+  });
+  if (error) throw error;
+}
+let sending = false;
+$("#composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#composer-input");
+  const text = input.value.trim();
+  if (!text || sending) return;
+  sending = true;
+  $("#send-btn").disabled = true;
   try {
-    const res = await api("remember", {
-      member: { name: m.name, relation: m.relation },
-      turns: turns.map((t) => ({ who: t.who, english: t.mine })),
-    });
-    const date = new Date().toISOString().slice(0, 10);
-    res.memories.forEach((text) => m.memories.push({ text, date }));
-    res.followups.forEach((text) => m.memories.push({ text: `To do: ${text}`, date }));
-    save();
-    const box = $("#call-summary");
-    box.innerHTML = `<h3>Saved from your call${res.mood ? ` · ${esc(m.name)} seemed ${esc(res.mood)}` : ""}</h3>
-      ${res.memories.length ? `<ul class="memory-list">${res.memories.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted">Nothing new to remember this time.</p>`}
-      ${res.followups.length ? `<h3 style="margin-top:12px">Follow up</h3><ul class="memory-list">${res.followups.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-      <div class="row"><button class="btn primary" data-go="home">Done</button></div>`;
-    box.classList.remove("hidden");
+    await sendMessage(text, "text");
+    input.value = "";
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    sending = false;
+    $("#send-btn").disabled = false;
+    input.focus();
+  }
+});
+
+let recorder = null;
+$("#mic-btn").addEventListener("click", async () => {
+  const btn = $("#mic-btn");
+  if (recorder) {
+    const r = recorder;
+    recorder = null;
+    btn.classList.remove("recording");
+    btn.disabled = true;
+    try {
+      const wav = await r.stop();
+      const { transcript } = await api("transcribe", { audio: await blobToBase64(wav), language: me.language });
+      if (!transcript.trim()) toast("Didn't catch that. Try again a little closer.");
+      else await sendMessage(transcript.trim(), "voice");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+  try {
+    recorder = await recordWav({ maxSeconds: 28, onAutoStop: () => btn.click() });
+    btn.classList.add("recording");
+    toast("Recording… tap again to send");
+  } catch (err) {
+    toast("Microphone not available: " + err.message, true);
+  }
+});
+
+// ---------- real time ----------
+function subscribe() {
+  if (channel) sb.removeChannel(channel);
+  channel = sb
+    .channel("paalam-messages")
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, async (payload) => {
+      const m = payload.new;
+      if (activeChat && m.conversation_id === activeChat.id && !messages.some((x) => x.id === m.id)) {
+        messages.push(m);
+        renderMessages();
+        const c = chats.find((x) => x.id === m.conversation_id);
+        if (c) c.last = m;
+      } else {
+        await loadChats();
+        if ($("#view-chats").classList.contains("active")) renderChats();
+        if (m.sender_id !== me.id) {
+          const c = chats.find((x) => x.id === m.conversation_id);
+          toast(`New message from ${c?.other?.name || "family"}`);
+        }
+      }
+    })
+    .subscribe();
+}
+
+// ---------- before you call ----------
+let starters = [];
+async function loadMemories() {
+  const { data } = await sb.from("memories").select("*").eq("conversation_id", activeChat.id).order("created_at");
+  return data || [];
+}
+async function renderMemories() {
+  const mem = await loadMemories();
+  $("#memory-list").innerHTML = mem.length
+    ? mem.map((x) => `<li><span>${esc(x.text)}</span></li>`).join("")
+    : `<li class="muted">Nothing yet. Tap Remember this chat after you talk.</li>`;
+  return mem;
+}
+$("#open-ideas").addEventListener("click", async () => {
+  const o = activeChat.other;
+  $("#prep-avatar").textContent = initial(o.name);
+  $("#prep-title").textContent = `Before you call ${o.name}`;
+  const last = messages[messages.length - 1];
+  $("#prep-sub").textContent = `${last ? `Last message ${timeLabel(last.created_at)}` : "No messages yet"} · they speak ${LANGS[o.language]}`;
+  $("#starters").innerHTML = "";
+  show("prep");
+  await renderMemories();
+});
+$("#save-memories").addEventListener("click", async () => {
+  const btn = $("#save-memories");
+  const theirs = messages.filter((m) => m.sender_id !== me.id);
+  if (!theirs.length) return toast(`Nothing from ${activeChat.other.name} to remember yet`);
+  btn.disabled = true;
+  btn.textContent = "Reading the chat…";
+  try {
+    const turns = messages.slice(-40).map((m) =>
+      m.sender_id === me.id
+        ? { who: "me", english: m.body }
+        : { who: "them", english: m.translated_lang === me.language && m.translated ? m.translated : m.body }
+    );
+    const res = await api("remember", { member: { name: activeChat.other.name, relation: "family" }, turns });
+    const rows = [...res.memories, ...res.followups.map((f) => `To do: ${f}`)].map((text) => ({ conversation_id: activeChat.id, owner_id: me.id, text }));
+    if (rows.length) {
+      const { error } = await sb.from("memories").insert(rows);
+      if (error) throw error;
+    }
+    await renderMemories();
+    toast(rows.length ? `Saved ${rows.length} things to remember` : "Nothing new to remember");
   } catch (err) {
     toast(err.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = "End";
+    btn.textContent = "Remember this chat";
   }
 });
-
-// ---------- prep ----------
-function openPrep() {
-  const m = byId(activeId);
-  if (!m) return go("home");
-  $("#prep-title").textContent = `Before you call ${m.name}`;
-  $("#prep-sub").textContent = `${ago(m.lastTalked)} · they speak ${LANGS[m.language]}`;
-  $("#starters").innerHTML = "";
-  $("#start-from-prep").classList.add("hidden");
-  renderMemories();
-}
-function renderMemories() {
-  const m = byId(activeId);
-  $("#memory-list").innerHTML = m.memories.length
-    ? m.memories.map((x, i) => `<li><span>${esc(x.text)}</span><span><small>${esc(x.date || "")}</small> <button data-forget="${i}" aria-label="Forget">✕</button></span></li>`).join("")
-    : `<li class="muted">Nothing yet. After a call, Paalam saves what they told you here.</li>`;
-}
-$("#memory-list").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-forget]");
-  if (!b) return;
-  byId(activeId).memories.splice(Number(b.dataset.forget), 1);
-  save();
-  renderMemories();
-});
-$("#memory-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const v = $("#memory-input").value.trim();
-  if (!v) return;
-  byId(activeId).memories.push({ text: v, date: new Date().toISOString().slice(0, 10) });
-  $("#memory-input").value = "";
-  save();
-  renderMemories();
-});
-
-let starters = [];
 $("#get-starters").addEventListener("click", async () => {
-  const m = byId(activeId);
+  const o = activeChat.other;
   const btn = $("#get-starters");
   btn.disabled = true;
   btn.textContent = "Thinking about what to ask…";
   try {
-    const res = await api("prep", { member: m, myLanguage: state.me.myLanguage });
+    const mem = await loadMemories();
+    const last = messages[messages.length - 1];
+    const res = await api("prep", {
+      member: { name: o.name, relation: "family", language: o.language, notes: "", memories: mem.map((m) => ({ text: m.text, date: m.created_at.slice(0, 10) })), lastTalked: last?.created_at || null },
+      myLanguage: me.language,
+    });
     starters = res.starters;
     $("#starters").innerHTML =
       starters
@@ -440,12 +521,10 @@ $("#get-starters").addEventListener("click", async () => {
           (s, i) => `<div class="starter">
         <div>${esc(s.mine)}</div>
         <div class="theirs">${esc(s.theirs)}</div>
-        ${s.why ? `<div class="why">${esc(s.why)}</div>` : ""}
-        <button class="btn small" data-say="${i}">🔊 Hear it in ${esc(LANGS[m.language])}</button>
+        <div class="row-actions"><button class="btn small" data-say="${i}">🔊 Hear it</button><button class="btn small" data-send="${i}">Send</button></div>
       </div>`
         )
         .join("") + (res.tip ? `<div class="tip">💡 ${esc(res.tip)}</div>` : "");
-    $("#start-from-prep").classList.remove("hidden");
   } catch (err) {
     toast(err.message, true);
   } finally {
@@ -454,120 +533,37 @@ $("#get-starters").addEventListener("click", async () => {
   }
 });
 $("#starters").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-say]");
-  if (!b) return;
-  const m = byId(activeId);
-  const s = starters[Number(b.dataset.say)];
-  if (s.url) return play(s.url);
-  b.disabled = true;
-  try {
-    // Slightly slower so you can repeat it yourself.
-    const res = await api("speak", { text: s.theirs, to: m.language, voice: VOICE[state.me.myGender], skipTranslate: true, pace: 0.85 });
-    s.url = audioUrl(res.audio, res.codec);
-    play(s.url);
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    b.disabled = false;
-  }
-});
-$("#start-from-prep").addEventListener("click", () => go("talk"));
-
-// ---------- postcard ----------
-let pcRecorder = null;
-let pcVoiceBlob = null;
-function openPostcard() {
-  const m = byId(activeId);
-  if (!m) return go("home");
-  $("#postcard-title").textContent = `Voice note for ${m.name}`;
-  $("#postcard-text").value = "";
-  $("#postcard-result").classList.add("hidden");
-  pcVoiceBlob = null;
-}
-$("#postcard-record").addEventListener("click", async () => {
-  const btn = $("#postcard-record");
-  if (pcRecorder) {
-    const r = pcRecorder;
-    pcRecorder = null;
-    pcVoiceBlob = await r.stop();
-    btn.textContent = "● Re-record";
-    btn.classList.remove("primary");
-    $("#postcard-text").placeholder = "Voice message recorded. Tap Make postcard.";
-    toast("Recorded. Tap Make postcard.");
-    return;
-  }
-  try {
-    pcRecorder = await recordWav({ maxSeconds: 28, onAutoStop: () => btn.click() });
-    btn.textContent = "■ Stop";
-    btn.classList.add("primary");
-  } catch (err) {
-    toast("Microphone not available: " + err.message, true);
-  }
-});
-$("#postcard-make").addEventListener("click", async () => {
-  const m = byId(activeId);
-  const text = $("#postcard-text").value.trim();
-  if (!text && !pcVoiceBlob) return toast("Type or record a message first");
-  const btn = $("#postcard-make");
-  btn.disabled = true;
-  btn.textContent = "Making it…";
-  try {
-    const voice = VOICE[state.me.myGender];
-    let res, said;
-    if (text) {
-      res = await api("speak", { text, from: state.me.myLanguage, to: m.language, voice, gender: state.me.myGender, codec: "mp3" });
-      said = text;
-    } else {
-      res = await api("bridge", { audio: await blobToBase64(pcVoiceBlob), from: state.me.myLanguage, to: m.language, fromGender: state.me.myGender, toVoice: voice, codec: "mp3" });
-      said = res.transcript;
-      if (!said) throw new Error("Didn't catch that recording. Try again.");
+  const say = e.target.closest("[data-say]");
+  const send = e.target.closest("[data-send]");
+  const o = activeChat.other;
+  if (say) {
+    const s = starters[Number(say.dataset.say)];
+    if (s.url) return play(s.url);
+    say.disabled = true;
+    try {
+      const res = await api("speak", { text: s.theirs, to: o.language, voice: VOICE[me.gender], skipTranslate: true, pace: 0.85 });
+      s.url = audioUrl(res.audio, res.codec);
+      play(s.url);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      say.disabled = false;
     }
-    const url = audioUrl(res.audio, res.codec);
-    const fileName = `paalam-${m.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.mp3`;
-    const box = $("#postcard-result");
-    box.innerHTML = `<h3>For ${esc(m.name)}, in ${esc(LANGS[m.language])}</h3>
-      <div class="starter"><div>${esc(said)}</div><div class="theirs">${esc(res.translation)}</div></div>
-      <audio controls src="${url}"></audio>
-      <div class="row">
-        <a class="btn" href="${url}" download="${fileName}">Download</a>
-        <button class="btn primary" id="share-postcard">Share</button>
-      </div>`;
-    box.classList.remove("hidden");
-    $("#share-postcard").addEventListener("click", async () => {
-      const blob = await fetch(url).then((r) => r.blob());
-      const file = new File([blob], fileName, { type: "audio/mpeg" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: `Voice note for ${m.name}` }).catch(() => {});
-      } else toast("Sharing isn't supported here. Use Download, then send it on WhatsApp.");
-    });
-    play(url);
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Make postcard";
   }
-});
-
-// ---------- settings ----------
-function openSettings() {
-  const f = $("#settings-form");
-  for (const k of ["myName", "myLanguage", "myGender"]) f.elements[k].value = state.me[k] || "";
-}
-$("#settings-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const data = Object.fromEntries(new FormData(e.target).entries());
-  state.me = { ...state.me, ...data };
-  save();
-  toast("Saved");
-  go("home");
-});
-$("#reset-data").addEventListener("click", () => {
-  if (!confirm("Delete all people, memories and settings on this device?")) return;
-  state = defaultState();
-  save();
-  go("home");
+  if (send) {
+    const s = starters[Number(send.dataset.send)];
+    send.disabled = true;
+    try {
+      await sendMessage(s.mine, "text");
+      openChat(activeChat.id);
+    } catch (err) {
+      toast(err.message, true);
+      send.disabled = false;
+    }
+  }
 });
 
 // ---------- start ----------
-go("home");
+const { data: initialSession } = await sb.auth.getSession();
+if (initialSession.session) enter(initialSession.session.user);
+else leave();

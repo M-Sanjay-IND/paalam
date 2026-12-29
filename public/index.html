@@ -4,138 +4,113 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#7a2e1f" />
-  <meta name="description" content="Paalam lets you talk to family in their own language: speak in yours, they hear theirs." />
-  <title>Paalam · talk to family in their language</title>
+  <meta name="description" content="Paalam: chat with family in your language. They read and hear it in theirs." />
+  <title>Paalam · chat with family in their language</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <button class="brand" data-go="home" aria-label="Home">
-      <img src="icon.svg" alt="" width="32" height="32" />
-      <span><strong>Paalam</strong><small>பாலம் · पुल · bridge</small></span>
-    </button>
-    <button class="icon-btn" data-go="settings" aria-label="Settings">⚙</button>
-  </header>
-
-  <main id="app">
-    <!-- HOME -->
-    <section id="view-home" class="view active">
-      <div class="hero">
-        <h1>Speak in your language.<br />They hear theirs.</h1>
-        <p>Paalam is a live voice bridge for families split by language. It remembers what they told you, so the next call picks up where the last one ended.</p>
+  <!-- SIGN IN -->
+  <section id="view-auth" class="view auth">
+    <div class="auth-card">
+      <img src="icon.svg" alt="" width="64" height="64" />
+      <h1>Paalam</h1>
+      <p class="muted">Write or speak in your language. Your family reads and hears it in theirs.</p>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-mode="signin" type="button">Sign in</button>
+        <button class="tab" data-mode="signup" type="button">Create account</button>
       </div>
-      <div class="section-head">
-        <h2>Your people</h2>
-        <button class="btn ghost small" id="add-member">+ Add</button>
-      </div>
-      <div id="due-banner" class="due-banner hidden"></div>
-      <div id="member-list" class="member-list"></div>
-    </section>
-
-    <!-- TALK -->
-    <section id="view-talk" class="view">
-      <div class="chat-head">
-        <button class="btn ghost small" data-go="home">←</button>
-        <div class="avatar small" id="talk-avatar">P</div>
-        <div>
-          <h2 id="talk-title">Talking</h2>
-          <p id="talk-langs" class="muted"></p>
-        </div>
-        <button class="btn small end" id="end-call">End</button>
-      </div>
-      <div id="conversation" class="conversation" aria-live="polite"></div>
-      <div id="stage" class="stage hidden">
-        <span data-step="hear">Hearing</span><span data-step="translate">Translating</span><span data-step="speak">Speaking</span>
-      </div>
-      <div id="call-summary" class="card hidden"></div>
-      <form id="type-form" class="composer">
-        <select id="type-who" aria-label="Who is speaking"><option value="me">You</option><option value="them">Them</option></select>
-        <input id="type-input" placeholder="Message" autocomplete="off" />
-        <button class="round mic-btn" type="button" id="mic-btn" aria-label="Record a voice message">🎤</button>
-        <button class="round send" type="submit" aria-label="Send">➤</button>
+      <form id="auth-form" class="form">
+        <label class="signup-only hidden">Your name <input name="name" autocomplete="name" placeholder="Sanjay" /></label>
+        <label>Email <input name="email" type="email" required autocomplete="email" placeholder="you@example.com" /></label>
+        <label>Password <input name="password" type="password" required minlength="6" autocomplete="current-password" placeholder="At least 6 characters" /></label>
+        <button class="btn primary wide" type="submit" id="auth-submit">Sign in</button>
       </form>
-    </section>
+      <div class="or"><span>or</span></div>
+      <button class="btn wide google" id="google-btn" type="button">Continue with Google</button>
+      <p id="auth-note" class="muted small hidden"></p>
+    </div>
+  </section>
 
-    <!-- PREP -->
-    <section id="view-prep" class="view">
-      <div class="talk-head">
-        <button class="btn ghost small" data-go="home">← Back</button>
-        <div>
-          <h2 id="prep-title">Before you call</h2>
-          <p id="prep-sub" class="muted"></p>
-        </div>
-      </div>
-      <div class="card">
-        <h3>What they told you</h3>
-        <ul id="memory-list" class="memory-list"></ul>
-        <form id="memory-form" class="type-form">
-          <input id="memory-input" placeholder="Add something to remember" autocomplete="off" />
-          <button class="btn" type="submit">Add</button>
+  <!-- APP -->
+  <div id="shell" class="hidden">
+    <!-- CHAT LIST -->
+    <section id="view-chats" class="view">
+      <header class="topbar">
+        <div class="brand"><img src="icon.svg" alt="" width="30" height="30" /><strong>Paalam</strong></div>
+        <button class="avatar small me-avatar" id="open-profile" aria-label="Your profile">?</button>
+      </header>
+      <main class="page">
+        <form id="new-chat" class="new-chat">
+          <input id="new-chat-email" type="email" placeholder="Start a chat: their email" required />
+          <button class="btn primary" type="submit">Start</button>
         </form>
-      </div>
-      <button class="btn primary wide" id="get-starters">Suggest what to talk about</button>
-      <div id="starters" class="starters"></div>
-      <button class="btn wide hidden" id="start-from-prep">Start talking</button>
+        <p class="muted small">They need a Paalam account first. Share the link with them.</p>
+        <div id="chat-list" class="chat-list"></div>
+      </main>
     </section>
 
-    <!-- POSTCARD -->
-    <section id="view-postcard" class="view">
-      <div class="talk-head">
-        <button class="btn ghost small" data-go="home">← Back</button>
-        <div>
-          <h2 id="postcard-title">Voice postcard</h2>
-          <p class="muted">Can't call right now? Send a voice note in their language.</p>
+    <!-- CHAT -->
+    <section id="view-chat" class="view">
+      <header class="chat-head">
+        <button class="icon-btn" id="back-to-chats" aria-label="Back">←</button>
+        <div class="avatar small" id="chat-avatar">?</div>
+        <div class="chat-who">
+          <h2 id="chat-name"></h2>
+          <p id="chat-langs" class="muted small"></p>
         </div>
-      </div>
-      <div class="card">
-        <textarea id="postcard-text" rows="4" placeholder="Type a message, or record one below"></textarea>
-        <div class="row">
-          <button class="btn" id="postcard-record">● Record</button>
-          <button class="btn primary" id="postcard-make">Make postcard</button>
-        </div>
-      </div>
-      <div id="postcard-result" class="card hidden"></div>
-    </section>
-
-    <!-- SETTINGS -->
-    <section id="view-settings" class="view">
-      <div class="talk-head">
-        <button class="btn ghost small" data-go="home">← Back</button>
-        <h2>Settings</h2>
-      </div>
-      <form id="settings-form" class="card form">
-        <label>Your name <input name="myName" required /></label>
-        <label>Your language <select name="myLanguage" class="lang-select"></select></label>
-        <label>Your voice (what they hear)
-          <select name="myGender"><option value="Male">Male voice</option><option value="Female">Female voice</option></select>
-        </label>
-        <button class="btn primary" type="submit">Save</button>
-        <button class="btn ghost" type="button" id="reset-data">Reset all data</button>
+        <button class="btn small ghost" id="open-ideas">Before you call</button>
+      </header>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <form id="composer" class="composer">
+        <input id="composer-input" placeholder="Message" autocomplete="off" maxlength="1000" />
+        <button class="round mic-btn" type="button" id="mic-btn" aria-label="Record a voice message">🎤</button>
+        <button class="round send" type="submit" id="send-btn" aria-label="Send">➤</button>
       </form>
     </section>
-  </main>
 
-  <!-- ADD / EDIT MEMBER -->
-  <dialog id="member-dialog">
-    <form id="member-form" class="form" method="dialog">
-      <h3 id="member-dialog-title">Add someone</h3>
-      <label>Name <input name="name" required placeholder="Paati" /></label>
-      <label>Relation <input name="relation" placeholder="Grandmother" /></label>
-      <label>Their language <select name="language" class="lang-select"></select></label>
-      <label>Their voice (what you hear)
-        <select name="gender"><option value="Female">Female voice</option><option value="Male">Male voice</option></select>
-      </label>
-      <label>Call every <select name="cadence"><option value="1">day</option><option value="2">2 days</option><option value="3" selected>3 days</option><option value="7">week</option><option value="14">2 weeks</option></select></label>
-      <label>About them <textarea name="notes" rows="3" placeholder="Lives in Madurai. Loves cooking. Knee pain this winter."></textarea></label>
-      <div class="row">
-        <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn ghost danger hidden" type="button" id="delete-member">Remove</button>
-        <button class="btn primary" value="save">Save</button>
-      </div>
-    </form>
-  </dialog>
+    <!-- BEFORE YOU CALL -->
+    <section id="view-prep" class="view">
+      <header class="chat-head">
+        <button class="icon-btn" data-back="chat" aria-label="Back">←</button>
+        <div class="avatar small" id="prep-avatar">?</div>
+        <div class="chat-who">
+          <h2 id="prep-title">Before you call</h2>
+          <p id="prep-sub" class="muted small"></p>
+        </div>
+      </header>
+      <main class="page">
+        <div class="card">
+          <h3>What they told you</h3>
+          <ul id="memory-list" class="memory-list"></ul>
+          <button class="btn wide" id="save-memories">Remember this chat</button>
+        </div>
+        <button class="btn primary wide" id="get-starters">Suggest what to talk about</button>
+        <div id="starters" class="starters"></div>
+      </main>
+    </section>
+
+    <!-- PROFILE -->
+    <section id="view-profile" class="view">
+      <header class="chat-head">
+        <button class="icon-btn" data-back="chats" aria-label="Back">←</button>
+        <h2>Your profile</h2>
+      </header>
+      <main class="page">
+        <form id="profile-form" class="card form">
+          <label>Name <input name="name" required /></label>
+          <label>Your language <select name="language" class="lang-select"></select></label>
+          <label>Your voice (what others hear)
+            <select name="gender"><option value="Male">Male voice</option><option value="Female">Female voice</option></select>
+          </label>
+          <button class="btn primary" type="submit">Save</button>
+        </form>
+        <p class="muted small" id="profile-email"></p>
+        <button class="btn ghost wide" id="sign-out">Sign out</button>
+      </main>
+    </section>
+  </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="main.js" type="module"></script>

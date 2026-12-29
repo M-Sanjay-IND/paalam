@@ -10,11 +10,11 @@ Millions of Indian families are split by language. Grandparents speak Tamil, Tel
 
 ## What Paalam does
 
-1. **Live voice bridge.** Put the phone on speaker between you (or on a call). Tap your side and speak. Paalam hears you with Saaras, translates in an everyday spoken style with Mayura, and says it aloud in their language with Bulbul. They tap their side and answer; you hear it in yours. Every turn shows both the original and the translation, and can be replayed.
-2. **It remembers.** When you end the call, Sarvam 105B pulls out what they told you (the knee is better, the cousin's wedding is in March, send Pongal photos) and saves it as memories and follow-ups for that person.
-3. **Call prep.** Before the next call, Paalam suggests four warm, specific conversation starters that follow up on those memories, in your language and theirs. Tap one to hear it spoken slowly in their language so you can say it yourself.
-4. **Voice postcards.** Can't call right now? Type or record a message and get an MP3 voice note in their language, ready to download or share to WhatsApp.
-5. **Call nudges.** Set how often you want to talk to each person. The home screen shows who is due a call.
+1. **Accounts.** Sign up with email and password (Google sign-in is wired in and works once it is switched on in Supabase). Each person sets their name, language and voice once.
+2. **Private chats.** Start a chat with a family member by their email. Only the two members can read it; Postgres row-level security enforces that.
+3. **Real-time messages in two languages.** Type or record a voice note in your language. Mayura translates it into theirs before it is saved, so each side reads the message in their own language with the original under it. New messages arrive live through Supabase Realtime.
+4. **Hear any message.** Tap the speaker or the voice-note waveform and Bulbul reads it aloud in your language, in the sender's chosen voice.
+5. **Before you call.** "Remember this chat" asks Sarvam 105B to pull out what they told you (the knee is better, the wedding is in March) and saves it privately for you. "Suggest what to talk about" turns those memories into warm starters in both languages, which you can hear spoken slowly or send straight into the chat.
 
 ## Sarvam products used
 
@@ -30,17 +30,18 @@ Languages: English, Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, 
 ## How it works
 
 ```
-browser mic -> 16 kHz mono WAV -> /api/bridge -> Saaras v4 -> Mayura -> Bulbul v3 -> plays aloud
-end call    -> /api/remember -> Sarvam 105B -> memories + follow-ups (saved per person)
-prep        -> /api/prep     -> Sarvam 105B -> starters in both languages -> /api/speak -> Bulbul v3
-postcard    -> /api/speak or /api/bridge (mp3) -> download / share
+sign in       -> Supabase Auth (email + password, Google optional)
+send text     -> /api/translate (Mayura) -> insert into messages -> Realtime -> other person
+voice note    -> browser mic -> 16 kHz WAV -> /api/transcribe (Saaras v4) -> same as text
+hear message  -> /api/speak (Bulbul v3)
+before a call -> /api/remember + /api/prep (Sarvam 105B) -> memories table
 ```
 
-- `public/`: the app (`main.js`, `recorder.js`, `index.html`, `styles.css`) (plain HTML, CSS and ES modules, no build step). Recording is converted to 16 kHz mono WAV in the browser (`public/recorder.js`).
-- `api/`: four serverless functions (`bridge`, `speak`, `prep`, `remember`). They call Sarvam from the server, so the API key never reaches the browser.
-- `lib/sarvam.js`: the small Sarvam client the functions share.
-- `scripts/dev-server.mjs`: a dependency-free local server that serves `public/` and the same functions.
-- People, memories and settings live in the browser's localStorage. Nothing is stored on a server.
+- `public/`: the app (plain HTML, CSS and ES modules, no build step; supabase-js loads from esm.sh).
+- `api/`: serverless functions. Every Sarvam route checks the caller's Supabase session, so the API can't be used without signing in, and the Sarvam key never reaches the browser. `api/config` hands the browser the public Supabase URL and publishable key.
+- `lib/`: the Sarvam client and the session check.
+- `supabase/schema.sql`: tables, row-level security policies, the sign-up trigger and the `start_conversation` function.
+- `scripts/dev-server.mjs`: a dependency-free local server for development.
 
 ## Run it locally
 
@@ -50,6 +51,8 @@ Needs Node.js 20 or newer. No packages to install.
 git clone <this repo>
 cd paalam
 export SARVAM_API_KEY=your_key_here   # from the Sarvam dashboard
+export SUPABASE_URL=https://your-project.supabase.co
+export SUPABASE_ANON_KEY=your_publishable_key
 node scripts/dev-server.mjs
 # open http://localhost:3000
 ```
@@ -58,10 +61,10 @@ Microphone access needs `localhost` or HTTPS.
 
 ## Deploy
 
-Deploys to Vercel as is: static files from `public/` and functions from `api/`. Set `SARVAM_API_KEY` as an environment variable in the Vercel project.
+Deploys to Vercel as is: static files from `public/` and functions from `api/`. Set `SARVAM_API_KEY`, `SUPABASE_URL` and `SUPABASE_ANON_KEY` as environment variables in the Vercel project. Run `supabase/schema.sql` once in the Supabase SQL editor, and set the Supabase Auth Site URL to the deployed address so confirmation links come back to the app.
 
 ## Limits
 
-- Each spoken turn is capped at about 28 seconds (the Sarvam REST speech-to-text limit is 30 seconds).
-- It is turn by turn, not simultaneous interpretation.
+- Each voice note is capped at about 28 seconds (the Sarvam REST speech-to-text limit is 30 seconds).
+- Voice notes are stored as text and voiced on playback, not stored as audio.
 - Translation quality follows Mayura; names and very local slang can come out literal.

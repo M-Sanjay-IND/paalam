@@ -17,7 +17,7 @@ const types = {
   ".json": "application/json",
   ".webmanifest": "application/manifest+json",
 };
-const routes = ["bridge", "speak", "prep", "remember"];
+const routes = ["bridge", "speak", "prep", "remember", "translate", "transcribe", "config"];
 
 http
   .createServer(async (req, res) => {
