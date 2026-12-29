@@ -607,7 +607,7 @@ $("#word-hear").addEventListener("click", async () => {
   btn.disabled = true;
   try {
     const lang = wordLang();
-    const res = await api("speak", { text: $("#word-native").textContent, to: lang, voice: VOICE.Female, skipTranslate: true, pace: 0.85 });
+    const res = await api("speak", { text: $("#word-native").textContent, to: lang, voice: VOICE[me.gender] || VOICE.Male, skipTranslate: true, pace: 0.85 });
     wordAudio = audioUrl(res.audio, res.codec);
     play(wordAudio);
   } catch (err) {
