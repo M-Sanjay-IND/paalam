@@ -13,8 +13,17 @@
 <body>
   <!-- SIGN IN -->
   <section id="view-auth" class="view auth">
+    <div class="auth-side">
+      <h2 class="auth-tag">Speak in your language.<br /><span>They hear theirs.</span></h2>
+      <div class="family-stage">
+        <div class="stage-char" data-char="thatha"></div>
+        <img class="stage-photo" src="img/two-homes.webp" alt="A grandson in a city flat and his Paati at home" width="1200" height="494" />
+        <div class="stage-char" data-char="amma"></div>
+      </div>
+      <img class="bridge-art side" src="img/bridge.webp" alt="" width="1200" height="238" />
+    </div>
     <div class="auth-card">
-      <img src="icon.svg" alt="" width="64" height="64" />
+      <img class="hero-art" src="img/two-homes.webp" alt="A grandson in a city flat and his Paati at home, each holding a phone" width="1200" height="494" />
       <h1>Paalam</h1>
       <p class="muted">Write or speak in your language. Your family reads and hears it in theirs.</p>
       <div class="tabs" role="tablist">
@@ -30,6 +39,7 @@
       <div class="or"><span>or</span></div>
       <button class="btn wide google" id="google-btn" type="button">Continue with Google</button>
       <p id="auth-note" class="muted small hidden"></p>
+      <img class="bridge-art" src="img/bridge.webp" alt="" width="1200" height="238" />
     </div>
   </section>
 
@@ -47,6 +57,20 @@
           <button class="btn primary" type="submit">Start</button>
         </form>
         <p class="muted small">They need a Paalam account first. Share the link with them.</p>
+        <section class="family card">
+          <div class="family-head"><h3>Your family</h3><span class="muted small">Tap someone to talk</span></div>
+          <div id="family-tree" class="family-tree"></div>
+        </section>
+        <section class="word card" id="word-card">
+          <div class="family-head"><h3>Word of the day</h3><button class="btn small ghost" id="word-next" type="button">Next ›</button></div>
+          <button class="word-face" id="word-face" type="button" aria-label="Tap to see the meaning">
+            <span class="word-native" id="word-native"></span>
+            <span class="word-roman" id="word-roman"></span>
+            <span class="word-meaning" id="word-meaning"></span>
+          </button>
+          <div class="row-actions"><button class="btn small" id="word-hear" type="button">🔊 Hear it</button><span class="muted small" id="word-lang"></span></div>
+        </section>
+        <h3 class="list-title">Chats</h3>
         <div id="chat-list" class="chat-list"></div>
       </main>
     </section>
@@ -81,6 +105,7 @@
         </div>
       </header>
       <main class="page">
+        <img class="bridge-art top" src="img/bridge.webp" alt="" width="1200" height="238" />
         <div class="card">
           <h3>What they told you</h3>
           <ul id="memory-list" class="memory-list"></ul>
@@ -101,6 +126,9 @@
         <form id="profile-form" class="card form">
           <label>Name <input name="name" required /></label>
           <label>Your language <select name="language" class="lang-select"></select></label>
+          <label>Your family's language <small class="muted">(for Word of the day)</small>
+            <select name="native_language" class="lang-select optional"></select>
+          </label>
           <label>Your voice (what others hear)
             <select name="gender"><option value="Male">Male voice</option><option value="Female">Female voice</option></select>
           </label>
@@ -112,6 +140,9 @@
     </section>
   </div>
 
+  <div id="react-picker" class="react-picker hidden" role="menu">
+    <button data-emoji="❤️">❤️</button><button data-emoji="😂">😂</button><button data-emoji="🙏">🙏</button><button data-emoji="👍">👍</button><button data-emoji="😢">😢</button>
+  </div>
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="main.js" type="module"></script>
 </body>

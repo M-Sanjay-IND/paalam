@@ -1,6 +1,7 @@
 // Paalam: sign-in, private real-time chats, translated text and voice, call prep.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordWav } from "./recorder.js";
+import { mountCharacters, thatha, amma } from "./characters.js";
 
 const LANGS = {
   "en-IN": "English",
@@ -90,8 +91,12 @@ async function api(path, body) {
   return out;
 }
 
+mountCharacters();
+
 document.querySelectorAll(".lang-select").forEach((sel) => {
-  sel.innerHTML = Object.entries(LANGS).map(([c, n]) => `<option value="${c}">${n}</option>`).join("");
+  sel.innerHTML =
+    (sel.classList.contains("optional") ? `<option value="">Same as the people I chat with</option>` : "") +
+    Object.entries(LANGS).map(([c, n]) => `<option value="${c}">${n}</option>`).join("");
 });
 
 // ---------- state ----------
@@ -100,6 +105,9 @@ let chats = []; // [{id, other, last}]
 let activeChat = null;
 let messages = [];
 let channel = null;
+let reactions = new Map(); // message id -> [{user_id, emoji}]
+let reactionsOn = true;
+let freshId = null;
 
 function show(view) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
@@ -204,6 +212,7 @@ function openProfile() {
   f.name.value = me.name || "";
   f.language.value = me.language;
   f.gender.value = me.gender;
+  f.native_language.value = me.native_language || "";
   $("#profile-email").textContent = `Signed in as ${me.email}`;
   show("profile");
 }
@@ -211,8 +220,13 @@ $("#open-profile").addEventListener("click", openProfile);
 $("#profile-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target.elements;
-  const patch = { name: f.name.value.trim(), language: f.language.value, gender: f.gender.value };
-  const { error } = await sb.from("profiles").update(patch).eq("id", me.id);
+  const patch = { name: f.name.value.trim(), language: f.language.value, gender: f.gender.value, native_language: f.native_language.value || null };
+  let { error } = await sb.from("profiles").update(patch).eq("id", me.id);
+  if (error && /native_language/.test(error.message)) {
+    // The family-language column isn't in this database yet: save the rest.
+    delete patch.native_language;
+    ({ error } = await sb.from("profiles").update(patch).eq("id", me.id));
+  }
   if (error) return toast(error.message, true);
   Object.assign(me, patch);
   $(".me-avatar").textContent = initial(me.name);
@@ -245,12 +259,12 @@ function previewText(m) {
 function renderChats() {
   const list = $("#chat-list");
   if (!chats.length) {
-    list.innerHTML = `<div class="empty">No chats yet. Start one with a family member's email above.</div>`;
+    list.innerHTML = `<div class="empty art"><img src="img/grandson.webp" alt="" width="1200" height="675" /><p>No chats yet. Start one with a family member's email above.</p></div>`;
     return;
   }
   list.innerHTML = chats
     .map(
-      (c) => `<button class="chat-row" data-chat="${c.id}">
+      (c, i) => `<button class="chat-row" data-chat="${c.id}" style="--i:${i}">
         <div class="avatar">${esc(initial(c.other?.name))}</div>
         <div class="chat-row-main">
           <div class="chat-row-top"><strong>${esc(c.other?.name || "Unknown")}</strong><span class="muted small">${c.last ? timeLabel(c.last.created_at) : ""}</span></div>
@@ -269,6 +283,8 @@ async function goChats() {
   show("chats");
   await loadChats();
   renderChats();
+  renderFamily();
+  renderWord();
 }
 $("#back-to-chats").addEventListener("click", goChats);
 $("#new-chat").addEventListener("submit", async (e) => {
@@ -279,6 +295,140 @@ $("#new-chat").addEventListener("submit", async (e) => {
   $("#new-chat-email").value = "";
   await loadChats();
   openChat(data);
+});
+
+
+// ---------- word of the day ----------
+const WORDS = {
+  "ta-IN": [
+    ["வணக்கம்", "vanakkam", "Hello, with respect"],
+    ["சாப்பிட்டீங்களா?", "saapteengala?", "Have you eaten? (how families say they care)"],
+    ["அன்பு", "anbu", "Love"],
+    ["நன்றி", "nandri", "Thank you"],
+    ["பாட்டி", "paati", "Grandmother"],
+    ["தாத்தா", "thaatha", "Grandfather"],
+    ["சந்தோஷம்", "santhosham", "Happiness"],
+    ["மிஸ் பண்றேன்", "miss panren", "I miss you"],
+  ],
+  "hi-IN": [
+    ["नमस्ते", "namaste", "Hello, with respect"],
+    ["खाना खाया?", "khaana khaaya?", "Have you eaten?"],
+    ["प्यार", "pyaar", "Love"],
+    ["धन्यवाद", "dhanyavaad", "Thank you"],
+    ["दादी", "daadi", "Grandmother (father's mother)"],
+    ["नानी", "naani", "Grandmother (mother's mother)"],
+    ["खुशी", "khushi", "Happiness"],
+  ],
+};
+// For languages without a hand-picked list, these family words are translated by Mayura and cached.
+const BASE_WORDS = [
+  ["Hello", "Hello"],
+  ["Have you eaten?", "How families say they care"],
+  ["Love", "Love"],
+  ["Thank you", "Thank you"],
+  ["Grandmother", "Grandmother"],
+  ["Grandfather", "Grandfather"],
+  ["Happiness", "Happiness"],
+  ["I miss you", "I miss you"],
+];
+let wordIndex = Math.floor(Date.now() / 86400000);
+let wordAudio = null;
+function wordLang() {
+  if (me?.native_language && LANGS[me.native_language]) return me.native_language;
+  const other = chats.map((c) => c.other?.language).find((l) => l && l !== me?.language);
+  return other || (me?.language === "ta-IN" ? "hi-IN" : "ta-IN");
+}
+async function wordFor(lang, index) {
+  const curated = WORDS[lang];
+  if (curated) return curated[((index % curated.length) + curated.length) % curated.length];
+  const [en, meaning] = BASE_WORDS[((index % BASE_WORDS.length) + BASE_WORDS.length) % BASE_WORDS.length];
+  if (lang === "en-IN") return [en, "", meaning];
+  const cacheKey = `paalam.word.${lang}.${en}`;
+  const cached = localStorage.getItem(cacheKey);
+  if (cached) return JSON.parse(cached);
+  const [{ translation: native }, { translation: roman }] = await Promise.all([
+    api("translate", { text: en, from: "en-IN", to: lang }),
+    api("translate", { text: en, from: "en-IN", to: lang, script: "roman" }),
+  ]);
+  const out = [native, roman, meaning];
+  localStorage.setItem(cacheKey, JSON.stringify(out));
+  return out;
+}
+async function renderWord() {
+  const lang = wordLang();
+  const idx = wordIndex;
+  $("#word-native").textContent = "…";
+  let native, roman, meaning;
+  try {
+    [native, roman, meaning] = await wordFor(lang, idx);
+  } catch (err) {
+    $("#word-native").textContent = "";
+    $("#word-meaning").textContent = "";
+    return toast(err.message, true);
+  }
+  if (idx !== wordIndex) return;
+  // Show the meaning in the person's own app language.
+  if (me.language !== "en-IN") {
+    try {
+      const key = `paalam.meaning.${me.language}.${meaning}`;
+      const hit = localStorage.getItem(key);
+      const m = hit || (await api("translate", { text: meaning, from: "en-IN", to: me.language })).translation;
+      if (!hit) localStorage.setItem(key, m);
+      meaning = m;
+    } catch {}
+  }
+  $("#word-native").textContent = native;
+  $("#word-roman").textContent = roman;
+  $("#word-meaning").textContent = meaning;
+  $("#word-lang").textContent = LANGS[lang];
+  $("#word-face").classList.remove("flipped");
+  $("#word-card").classList.remove("pop");
+  void $("#word-card").offsetWidth;
+  $("#word-card").classList.add("pop");
+  wordAudio = null;
+}
+$("#word-face").addEventListener("click", () => $("#word-face").classList.toggle("flipped"));
+$("#word-next").addEventListener("click", () => {
+  wordIndex++;
+  renderWord();
+});
+$("#word-hear").addEventListener("click", async () => {
+  const btn = $("#word-hear");
+  if (wordAudio) return play(wordAudio);
+  btn.disabled = true;
+  try {
+    const lang = wordLang();
+    const res = await api("speak", { text: $("#word-native").textContent, to: lang, voice: VOICE.Female, skipTranslate: true, pace: 0.85 });
+    wordAudio = audioUrl(res.audio, res.codec);
+    play(wordAudio);
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- family tree ----------
+function renderFamily() {
+  const tree = $("#family-tree");
+  const people = chats.filter((c) => c.other);
+  const node = (c) => `<button class="fam-node" data-chat="${c.id}" style="--d:${Math.random().toFixed(2)}s">
+      <span class="avatar">${esc(initial(c.other.name))}</span><span class="fam-name">${esc(c.other.name)}</span><span class="badge">${esc(LANGS[c.other.language] || "")}</span></button>`;
+  const invite = (who, art) => `<button class="fam-node invite" data-invite="${who}"><span class="fam-art">${art}</span><span class="fam-name">Add ${who}</span></button>`;
+  tree.innerHTML = `
+    <div class="fam-row elders">${people.length ? people.map(node).join("") : invite("Thatha", thatha) + invite("Amma", amma)}</div>
+    <svg class="fam-lines" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"><path d="M20 4 Q150 46 280 4" /></svg>
+    <div class="fam-row"><div class="fam-node me"><span class="avatar">${esc(initial(me.name))}</span><span class="fam-name">You</span></div></div>`;
+}
+$("#family-tree").addEventListener("click", (e) => {
+  const n = e.target.closest("[data-chat]");
+  if (n) return openChat(n.dataset.chat);
+  const inv = e.target.closest("[data-invite]");
+  if (inv) {
+    const input = $("#new-chat-email");
+    input.focus();
+    input.placeholder = `${inv.dataset.invite}'s email`;
+  }
 });
 
 // ---------- one chat ----------
@@ -296,7 +446,21 @@ async function openChat(id) {
   const { data, error } = await sb.from("messages").select("*").eq("conversation_id", id).order("created_at").limit(300);
   if (error) return toast(error.message, true);
   messages = data;
+  await loadReactions();
   renderMessages();
+}
+async function loadReactions() {
+  reactions = new Map();
+  if (!reactionsOn || !messages.length) return;
+  const { data, error } = await sb.from("reactions").select("message_id, user_id, emoji").in("message_id", messages.map((m) => m.id));
+  if (error) {
+    reactionsOn = false;
+    return;
+  }
+  for (const r of data) {
+    if (!reactions.has(r.message_id)) reactions.set(r.message_id, []);
+    reactions.get(r.message_id).push(r);
+  }
 }
 
 // What I should see for a message: the version in my language first, the other one under it.
@@ -320,7 +484,14 @@ function messageHtml(m) {
   const mine = m.sender_id === me.id;
   const v = views(m);
   const voice = m.kind === "voice" ? `<button class="voice" data-hear="${m.id}" aria-label="Play voice"><span class="pp">▶</span><span class="wave">${bars(m.id)}</span></button>` : "";
-  return `<div class="bubble ${mine ? "me" : "them"}" data-id="${m.id}">
+  const rs = reactions.get(m.id) || [];
+  const counts = {};
+  rs.forEach((r) => (counts[r.emoji] = (counts[r.emoji] || 0) + 1));
+  const chips = Object.entries(counts)
+    .map(([e, n]) => `<span class="react-chip${rs.some((r) => r.user_id === me.id && r.emoji === e) ? " mine" : ""}">${e}${n > 1 ? " " + n : ""}</span>`)
+    .join("");
+  return `<div class="bubble ${mine ? "me" : "them"}${m.id === freshId ? " fresh" : ""}${chips ? " has-react" : ""}" data-id="${m.id}">
+      ${chips ? `<div class="reacts">${chips}</div>` : ""}
       ${voice}
       <div class="orig">${esc(v.main)}</div>
       ${v.sub ? `<div class="trans">${esc(v.sub)}</div>` : ""}
@@ -331,7 +502,7 @@ function renderMessages() {
   const box = $("#messages");
   box.innerHTML = messages.length
     ? messages.map(messageHtml).join("")
-    : `<div class="empty">Say hello to ${esc(activeChat.other.name)}. They'll read it in ${esc(LANGS[activeChat.other.language])}.</div>`;
+    : `<div class="empty art"><img src="img/paati.webp" alt="" width="700" height="713" /><p>Say hello to ${esc(activeChat.other.name)}. They'll read it in ${esc(LANGS[activeChat.other.language])}. Double-tap or hold a message to react.</p></div>`;
   box.scrollTop = box.scrollHeight;
   window.scrollTo({ top: document.body.scrollHeight });
 }
@@ -437,6 +608,7 @@ function subscribe() {
       const m = payload.new;
       if (activeChat && m.conversation_id === activeChat.id && !messages.some((x) => x.id === m.id)) {
         messages.push(m);
+        freshId = m.id;
         renderMessages();
         const c = chats.find((x) => x.id === m.conversation_id);
         if (c) c.last = m;
@@ -449,8 +621,59 @@ function subscribe() {
         }
       }
     })
+    .on("postgres_changes", { event: "*", schema: "public", table: "reactions" }, async () => {
+      if (!activeChat || !$("#view-chat").classList.contains("active")) return;
+      await loadReactions();
+      renderMessages();
+    })
     .subscribe();
 }
+
+// ---------- reactions ----------
+let pickFor = null;
+function openPicker(bubble) {
+  if (!reactionsOn) return toast("Reactions aren't switched on yet");
+  pickFor = Number(bubble.dataset.id);
+  const r = bubble.getBoundingClientRect();
+  const picker = $("#react-picker");
+  picker.classList.remove("hidden");
+  const w = picker.offsetWidth;
+  picker.style.top = `${Math.max(8, r.top + window.scrollY - 52)}px`;
+  picker.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2))}px`;
+}
+function closePicker() {
+  $("#react-picker").classList.add("hidden");
+  pickFor = null;
+}
+$("#messages").addEventListener("dblclick", (e) => {
+  const b = e.target.closest(".bubble");
+  if (b && !e.target.closest("button")) openPicker(b);
+});
+let pressTimer = null;
+$("#messages").addEventListener("touchstart", (e) => {
+  const b = e.target.closest(".bubble");
+  if (!b || e.target.closest("button")) return;
+  pressTimer = setTimeout(() => openPicker(b), 450);
+}, { passive: true });
+["touchend", "touchmove", "touchcancel"].forEach((ev) => $("#messages").addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#react-picker") && !e.target.closest(".bubble")) closePicker();
+});
+$("#react-picker").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-emoji]");
+  if (!btn || pickFor === null) return;
+  const id = pickFor;
+  const emoji = btn.dataset.emoji;
+  closePicker();
+  const already = (reactions.get(id) || []).find((r) => r.user_id === me.id);
+  const { error } =
+    already && already.emoji === emoji
+      ? await sb.from("reactions").delete().eq("message_id", id).eq("user_id", me.id)
+      : await sb.from("reactions").upsert({ message_id: id, user_id: me.id, emoji });
+  if (error) return toast(error.message, true);
+  await loadReactions();
+  renderMessages();
+});
 
 // ---------- before you call ----------
 let starters = [];

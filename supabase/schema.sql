@@ -125,3 +125,36 @@ create policy "memories own" on public.memories for all to authenticated
 do $$ begin
   alter publication supabase_realtime add table public.messages;
 exception when duplicate_object then null; end $$;
+
+-- Reactions on messages (one per person per message).
+create table if not exists public.reactions (
+  message_id bigint not null references public.messages (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  emoji text not null check (char_length(emoji) between 1 and 8),
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id)
+);
+alter table public.reactions enable row level security;
+create or replace function public.can_see_message(msg bigint)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.messages m where m.id = msg and public.is_member(m.conversation_id));
+$$;
+drop policy if exists "reactions read" on public.reactions;
+create policy "reactions read" on public.reactions for select to authenticated using (public.can_see_message(message_id));
+drop policy if exists "reactions write own" on public.reactions;
+create policy "reactions write own" on public.reactions for all to authenticated
+  using (user_id = auth.uid() and public.can_see_message(message_id))
+  with check (user_id = auth.uid() and public.can_see_message(message_id));
+do $$ begin
+  alter publication supabase_realtime add table public.reactions;
+exception when duplicate_object then null; end $$;
+
+-- Keep helper functions out of reach of signed-out callers.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.is_member(uuid) from public, anon;
+revoke execute on function public.can_see_message(bigint) from public, anon;
+grant execute on function public.is_member(uuid) to authenticated;
+grant execute on function public.can_see_message(bigint) to authenticated;
+
+-- The language a person's family speaks (used for Word of the day). Null means "pick from my chats".
+alter table public.profiles add column if not exists native_language text;
