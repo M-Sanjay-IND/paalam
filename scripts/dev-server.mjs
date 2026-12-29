@@ -1,11 +1,11 @@
 // Local development server: serves public/ and the api/ functions, no dependencies.
-// Usage: SARVAM_API_KEY=your_key node server.mjs   (then open http://localhost:3000)
+// Usage: SARVAM_API_KEY=your_key node scripts/dev-server.mjs   (then open http://localhost:3000)
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL(".", import.meta.url));
+const root = fileURLToPath(new URL("..", import.meta.url));
 const publicDir = join(root, "public");
 const port = Number(process.env.PORT) || 3000;
 const types = {

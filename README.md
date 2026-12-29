@@ -36,10 +36,10 @@ prep        -> /api/prep     -> Sarvam 105B -> starters in both languages -> /ap
 postcard    -> /api/speak or /api/bridge (mp3) -> download / share
 ```
 
-- `public/`: the app (plain HTML, CSS and ES modules, no build step). Recording is converted to 16 kHz mono WAV in the browser (`public/recorder.js`).
+- `public/`: the app (`main.js`, `recorder.js`, `index.html`, `styles.css`) (plain HTML, CSS and ES modules, no build step). Recording is converted to 16 kHz mono WAV in the browser (`public/recorder.js`).
 - `api/`: four serverless functions (`bridge`, `speak`, `prep`, `remember`). They call Sarvam from the server, so the API key never reaches the browser.
 - `lib/sarvam.js`: the small Sarvam client the functions share.
-- `server.mjs`: a dependency-free local server that serves `public/` and the same functions.
+- `scripts/dev-server.mjs`: a dependency-free local server that serves `public/` and the same functions.
 - People, memories and settings live in the browser's localStorage. Nothing is stored on a server.
 
 ## Run it locally
@@ -50,7 +50,7 @@ Needs Node.js 20 or newer. No packages to install.
 git clone <this repo>
 cd paalam
 export SARVAM_API_KEY=your_key_here   # from the Sarvam dashboard
-node server.mjs
+node scripts/dev-server.mjs
 # open http://localhost:3000
 ```
 
