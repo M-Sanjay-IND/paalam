@@ -60,8 +60,6 @@ Microphone access needs `localhost` or HTTPS.
 
 Deploys to Vercel as is: static files from `public/` and functions from `api/`. Set `SARVAM_API_KEY` as an environment variable in the Vercel project.
 
-If the server has no key, a user can paste their own key in Settings; it stays in that browser's localStorage and is sent only to this app's own API routes.
-
 ## Limits
 
 - Each spoken turn is capped at about 28 seconds (the Sarvam REST speech-to-text limit is 30 seconds).

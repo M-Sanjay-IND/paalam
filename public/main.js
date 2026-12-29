@@ -550,7 +550,7 @@ $("#postcard-make").addEventListener("click", async () => {
 // ---------- settings ----------
 function openSettings() {
   const f = $("#settings-form");
-  for (const k of ["myName", "myLanguage", "myGender", "apiKey"]) f.elements[k].value = state.me[k] || "";
+  for (const k of ["myName", "myLanguage", "myGender"]) f.elements[k].value = state.me[k] || "";
 }
 $("#settings-form").addEventListener("submit", (e) => {
   e.preventDefault();
