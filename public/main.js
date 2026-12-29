@@ -1,7 +1,8 @@
 // Paalam: sign-in, private real-time chats, translated text and voice, call prep.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordWav } from "./recorder.js";
-import { mountCharacters, thatha, amma } from "./characters.js";
+import { mountCharacters } from "./characters.js";
+import QRCode from "https://esm.sh/qrcode@1.5.4";
 
 const LANGS = {
   "en-IN": "English",
@@ -109,7 +110,113 @@ let reactions = new Map(); // message id -> [{user_id, emoji}]
 let reactionsOn = true;
 let freshId = null;
 
+// ---------- simple mode (per device): big text, big mic, messages read aloud ----------
+const simpleKey = () => `paalam.simple.${me?.id}`;
+const isSimple = () => !!me && localStorage.getItem(simpleKey()) === "1";
+const SIMPLE_LABELS = [
+  ["#composer-input", "placeholder", "Type here, or tap the microphone"],
+  ["#new-chat-email", "placeholder", "Their email"],
+  [".list-title", "text", "Chats"],
+];
+async function tr(text) {
+  if (!me || me.language === "en-IN") return text;
+  const key = `paalam.ui.${me.language}.${text}`;
+  const hit = localStorage.getItem(key);
+  if (hit) return hit;
+  try {
+    const { translation } = await api("translate", { text, from: "en-IN", to: me.language });
+    localStorage.setItem(key, translation);
+    return translation;
+  } catch {
+    return text;
+  }
+}
+async function applySimple() {
+  const on = isSimple();
+  document.body.classList.toggle("simple", on);
+  if (!on) return;
+  for (const [sel, kind, text] of SIMPLE_LABELS) {
+    const el = $(sel);
+    if (!el) continue;
+    const t = await tr(text);
+    if (kind === "placeholder") el.placeholder = t;
+    else el.textContent = t;
+  }
+}
+async function showGuide() {
+  const guide = $("#guide");
+  for (const el of guide.querySelectorAll("[data-t]")) el.textContent = await tr(el.dataset.t);
+  guide.classList.remove("hidden");
+}
+$("#guide-ok").addEventListener("click", () => {
+  $("#guide").classList.add("hidden");
+  localStorage.setItem(`paalam.guided.${me.id}`, "1");
+});
+
+// ---------- the hero comes alive: marigolds and family chatter ----------
+(function heroLife() {
+  const g = document.querySelector(".toran .marigolds");
+  if (g) {
+    const colors = ["#e0a43b", "#d9732f", "#f2c14e", "#c4572f"];
+    let html = "";
+    for (let i = 0; i <= 24; i++) {
+      const x = (i / 24) * 1200;
+      const t = i / 24;
+      const y = (1 - t) * (1 - t) * 6 + 2 * (1 - t) * t * 70 + t * t * 6; // same curve as the string
+      html += `<g class="bloom" style="--i:${i}"><line x1="${x}" y1="${y}" x2="${x}" y2="${y + 14}" stroke="#5e8a4a" stroke-width="2"/><circle cx="${x}" cy="${y + 18}" r="8" fill="${colors[i % 4]}"/></g>`;
+    }
+    g.innerHTML = html;
+  }
+  const lines = [
+    ["paati", "சாப்பிட்டியா கண்ணா?", "Did you eat, dear?"],
+    ["grandson", "Coming home for Pongal!", "பொங்கலுக்கு வீட்டுக்கு வரேன்!"],
+    ["thatha", "நல்லா படிக்கிறியா?", "Studying well?"],
+    ["amma", "சீக்கிரம் தூங்கு!", "Sleep early!"],
+    ["paati", "முழங்கால் இப்போ பரவாயில்லை", "My knee is better now"],
+    ["grandson", "I miss your cooking, Paati", "உங்க சமையலை மிஸ் பண்றேன்"],
+    ["thatha", "Paalam-ல பேசலாம்!", "Let's talk on Paalam!"],
+    ["amma", "Call Paati today?", "இன்னைக்கு பாட்டிக்கு கால் பண்ணு"],
+  ];
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let i = 0;
+  function say() {
+    const [who, a, b] = lines[i % lines.length];
+    document.querySelectorAll(".speech").forEach((el) => el.classList.remove("on"));
+    document.querySelectorAll(`.speech.s-${who}`).forEach((el) => {
+      el.querySelector("b").textContent = a;
+      el.querySelector("span").textContent = b;
+      el.classList.add("on");
+    });
+    i++;
+  }
+  say();
+  if (!reduce) setInterval(say, 3200);
+})();
+
+const desktop = window.matchMedia("(min-width: 1024px)");
+// On desktop the chat list stays on the left, the centre shows home, a chat or the profile,
+// and the right panel shows Before you call for the open chat.
+function placeBlocks() {
+  const d = desktop.matches;
+  $(d ? "#hero-slot-desktop" : "#hero-slot-mobile").appendChild(document.querySelector(".hero-banner"));
+  $(d ? "#word-slot-desktop" : "#word-slot-mobile").appendChild($("#word-card"));
+  document.body.classList.toggle("desktop", d);
+}
+placeBlocks();
+desktop.addEventListener("change", () => {
+  placeBlocks();
+  if (me) activeChat ? openChat(activeChat.id) : goChats();
+});
 function show(view) {
+  if (desktop.matches) {
+    const centre = view === "chats" ? "welcome" : view;
+    document.querySelectorAll(".view").forEach((v) => {
+      const id = v.id.replace("view-", "");
+      const on = id === "chats" || id === centre || (id === "prep" && (view === "chat" || view === "prep"));
+      v.classList.toggle("active", on);
+    });
+    return;
+  }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
   window.scrollTo({ top: 0 });
 }
@@ -168,6 +275,7 @@ $("#sign-out").addEventListener("click", async () => {
 });
 
 sb.auth.onAuthStateChange((_event, session) => {
+  if (new URLSearchParams(location.search).get("join")) return;
   setTimeout(() => (session ? enter(session.user) : leave()), 0);
 });
 
@@ -188,8 +296,15 @@ async function enter(user) {
   $(".me-avatar").textContent = initial(me.name);
   entering = null;
   subscribe();
+  applySimple();
   const firstTime = !localStorage.getItem(`paalam.seen.${me.id}`);
-  if (firstTime) {
+  const wanted = new URLSearchParams(location.search).get("chat");
+  if (wanted) {
+    history.replaceState(null, "", "/");
+    await loadChats();
+    openChat(wanted);
+    if (isSimple() && !localStorage.getItem(`paalam.guided.${me.id}`)) showGuide();
+  } else if (firstTime) {
     localStorage.setItem(`paalam.seen.${me.id}`, "1");
     openProfile();
     toast("Pick your language and voice first");
@@ -213,6 +328,7 @@ function openProfile() {
   f.language.value = me.language;
   f.gender.value = me.gender;
   f.native_language.value = me.native_language || "";
+  f.mode.value = isSimple() ? "simple" : "full";
   $("#profile-email").textContent = `Signed in as ${me.email}`;
   show("profile");
 }
@@ -229,9 +345,12 @@ $("#profile-form").addEventListener("submit", async (e) => {
   }
   if (error) return toast(error.message, true);
   Object.assign(me, patch);
+  localStorage.setItem(simpleKey(), f.mode.value === "simple" ? "1" : "0");
   $(".me-avatar").textContent = initial(me.name);
   toast("Saved");
+  await applySimple();
   goChats();
+  if (isSimple() && !localStorage.getItem(`paalam.guided.${me.id}`)) showGuide();
 });
 
 // ---------- chat list ----------
@@ -412,13 +531,9 @@ $("#word-hear").addEventListener("click", async () => {
 function renderFamily() {
   const tree = $("#family-tree");
   const people = chats.filter((c) => c.other);
-  const node = (c) => `<button class="fam-node" data-chat="${c.id}" style="--d:${Math.random().toFixed(2)}s">
-      <span class="avatar">${esc(initial(c.other.name))}</span><span class="fam-name">${esc(c.other.name)}</span><span class="badge">${esc(LANGS[c.other.language] || "")}</span></button>`;
-  const invite = (who, art) => `<button class="fam-node invite" data-invite="${who}"><span class="fam-art">${art}</span><span class="fam-name">Add ${who}</span></button>`;
-  tree.innerHTML = `
-    <div class="fam-row elders">${people.length ? people.map(node).join("") : invite("Thatha", thatha) + invite("Amma", amma)}</div>
-    <svg class="fam-lines" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true"><path d="M20 4 Q150 46 280 4" /></svg>
-    <div class="fam-row"><div class="fam-node me"><span class="avatar">${esc(initial(me.name))}</span><span class="fam-name">You</span></div></div>`;
+  const node = (c) => `<button class="fam-chip" data-chat="${c.id}"><span class="avatar small">${esc(initial(c.other.name))}</span><span><b>${esc(c.other.name)}</b><small>${esc(LANGS[c.other.language] || "")}</small></span></button>`;
+  const invite = (who) => `<button class="fam-chip invite" data-invite="${who}"><span class="avatar small">+</span><span><b>Add ${who}</b><small>by email</small></span></button>`;
+  tree.innerHTML = people.length ? people.map(node).join("") + invite("someone") : ["Paati", "Thatha", "Amma"].map(invite).join("");
 }
 $("#family-tree").addEventListener("click", (e) => {
   const n = e.target.closest("[data-chat]");
@@ -448,6 +563,8 @@ async function openChat(id) {
   messages = data;
   await loadReactions();
   renderMessages();
+  if (desktop.matches) openPrep(false);
+  document.querySelectorAll(".chat-row").forEach((r) => r.classList.toggle("current", r.dataset.chat === id));
 }
 async function loadReactions() {
   reactions = new Map();
@@ -467,7 +584,7 @@ async function loadReactions() {
 function views(m) {
   const mine = m.sender_id === me.id;
   if (mine) return { main: m.body, sub: m.translated, mainLang: m.body_lang, subLang: m.translated_lang };
-  if (m.translated && m.translated_lang === me.language) return { main: m.body, sub: m.translated, mainLang: m.body_lang, subLang: m.translated_lang, hearText: m.translated, hearLang: m.translated_lang };
+  if (m.translated && m.translated_lang === me.language) return { main: m.translated, sub: m.body, mainLang: m.translated_lang, subLang: m.body_lang };
   return { main: m.body, sub: "", mainLang: m.body_lang, subLang: m.body_lang };
 }
 function bars(seed) {
@@ -610,6 +727,10 @@ function subscribe() {
         messages.push(m);
         freshId = m.id;
         renderMessages();
+        if (isSimple() && m.sender_id !== me.id) {
+          const btn = document.querySelector(`.bubble[data-id="${m.id}"] [data-hear]`);
+          if (btn) btn.click();
+        }
         const c = chats.find((x) => x.id === m.conversation_id);
         if (c) c.last = m;
       } else {
@@ -688,16 +809,17 @@ async function renderMemories() {
     : `<li class="muted">Nothing yet. Tap Remember this chat after you talk.</li>`;
   return mem;
 }
-$("#open-ideas").addEventListener("click", async () => {
+$("#open-ideas").addEventListener("click", () => openPrep(true));
+async function openPrep(switchView) {
   const o = activeChat.other;
   $("#prep-avatar").textContent = initial(o.name);
   $("#prep-title").textContent = `Before you call ${o.name}`;
   const last = messages[messages.length - 1];
   $("#prep-sub").textContent = `${last ? `Last message ${timeLabel(last.created_at)}` : "No messages yet"} · they speak ${LANGS[o.language]}`;
   $("#starters").innerHTML = "";
-  show("prep");
+  if (switchView) show("prep");
   await renderMemories();
-});
+}
 $("#save-memories").addEventListener("click", async () => {
   const btn = $("#save-memories");
   const theirs = messages.filter((m) => m.sender_id !== me.id);
@@ -786,7 +908,83 @@ $("#starters").addEventListener("click", async (e) => {
   }
 });
 
+
+// ---------- set up for an elder: one-tap invite ----------
+$("#open-setup").addEventListener("click", () => {
+  $("#setup-form").reset();
+  $("#setup-form").elements.language.value = "ta-IN";
+  $("#setup-form").classList.remove("hidden");
+  $("#setup-result").classList.add("hidden");
+  $("#setup").classList.remove("hidden");
+});
+$("#setup-close").addEventListener("click", () => $("#setup").classList.add("hidden"));
+$("#setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const { data, error } = await sb
+    .from("invites")
+    .insert({ created_by: me.id, name: f.name.value.trim(), language: f.language.value, gender: f.gender.value })
+    .select("token")
+    .single();
+  if (error) return toast(/invites/.test(error.message) ? "Invites aren't switched on in the database yet" : error.message, true);
+  const link = `${location.origin}/?join=${data.token}`;
+  $("#setup-link").value = link;
+  $("#setup-qr").src = await QRCode.toDataURL(link, { width: 440, margin: 1, color: { dark: "#7a2e1f", light: "#ffffff" } });
+  const msg = `${f.name.value.trim()}, I set up Paalam for you so we can talk in your language. Tap this link once to join: ${link}`;
+  $("#setup-wa").href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  $("#setup-form").classList.add("hidden");
+  $("#setup-result").classList.remove("hidden");
+});
+$("#setup-copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("#setup-link").value).catch(() => {});
+  toast("Link copied");
+});
+
+// ---------- join from an invite ----------
+const joinToken = new URLSearchParams(location.search).get("join");
+async function showJoin() {
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  $("#shell").classList.add("hidden");
+  $("#view-join").classList.add("active");
+  const { data } = await sb.rpc("peek_invite", { t: joinToken });
+  const inv = data && data[0];
+  if (!inv) {
+    $("#join-title").textContent = "This invite has expired";
+    $("#join-sub").textContent = "Ask your family to send a new one.";
+    $("#join-btn").classList.add("hidden");
+    return;
+  }
+  $("#join-title").textContent = `Welcome, ${inv.invitee}`;
+  $("#join-sub").textContent = `${inv.inviter} set up Paalam for you. Tap the button once to start talking.`;
+}
+$("#join-btn").addEventListener("click", async () => {
+  const btn = $("#join-btn");
+  btn.disabled = true;
+  try {
+    let { data: sess } = await sb.auth.getSession();
+    if (!sess.session) {
+      const { error } = await sb.auth.signInAnonymously();
+      if (error) throw new Error(/disabled|not enabled/i.test(error.message) ? "One-tap joining isn't switched on yet. Ask your family to turn on anonymous sign-ins." : error.message);
+    }
+    const { data: conv, error } = await sb.rpc("accept_invite", { t: joinToken });
+    if (error) throw error;
+    const { data: u } = await sb.auth.getUser();
+    localStorage.setItem(`paalam.simple.${u.user.id}`, "1");
+    localStorage.setItem(`paalam.seen.${u.user.id}`, "1");
+    history.replaceState(null, "", "/");
+    location.href = `/?chat=${conv}`;
+  } catch (err) {
+    $("#join-note").textContent = err.message;
+    btn.disabled = false;
+  }
+});
+
 // ---------- start ----------
-const { data: initialSession } = await sb.auth.getSession();
-if (initialSession.session) enter(initialSession.session.user);
-else leave();
+const openChatParam = new URLSearchParams(location.search).get("chat");
+if (joinToken) {
+  showJoin();
+} else {
+  const { data: initialSession } = await sb.auth.getSession();
+  if (initialSession.session) enter(initialSession.session.user);
+  else leave();
+}

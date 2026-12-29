@@ -52,15 +52,40 @@
         <button class="avatar small me-avatar" id="open-profile" aria-label="Your profile">?</button>
       </header>
       <main class="page">
+        <div id="hero-slot-mobile"><div class="hero-banner">
+          <img class="hero-scene" src="img/two-homes.webp" alt="A grandson in his city flat and his Paati at home, each holding a phone" width="1200" height="494" />
+          <svg class="hero-bridge" viewBox="0 0 1200 160" preserveAspectRatio="none" aria-hidden="true">
+            <path class="arch" d="M0 150 Q600 -40 1200 150" />
+            <g class="cables"><path d="M150 150 V96"/><path d="M300 150 V62"/><path d="M450 150 V44"/><path d="M600 150 V38"/><path d="M750 150 V44"/><path d="M900 150 V62"/><path d="M1050 150 V96"/></g>
+            <circle class="spark" r="9" />
+          </svg>
+          <div class="hero-copy">
+            <h1>Speak in your language.<br /><span>They hear theirs.</span></h1>
+            <p>Chat with family across languages. Every message arrives in their language, in a voice they can hear.</p>
+          </div>
+          <svg class="toran" viewBox="0 0 1200 80" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 6 Q600 70 1200 6" fill="none" stroke="#7a2e1f" stroke-width="4"/>
+            <g class="marigolds"></g>
+          </svg>
+          <div class="speech s-grandson" aria-hidden="true"><b></b><span></span></div>
+          <div class="speech s-paati" aria-hidden="true"><b></b><span></span></div>
+          <div class="speech s-thatha" aria-hidden="true"><b></b><span></span></div>
+          <div class="speech s-amma" aria-hidden="true"><b></b><span></span></div>
+          <div class="hero-char left" data-char="thatha"></div>
+          <div class="hero-char right" data-char="amma"></div>
+          <svg class="pot left" viewBox="0 0 60 70" aria-hidden="true"><path d="M30 34 C18 18 14 6 22 2 C28 10 30 22 30 34 C30 22 34 8 42 4 C48 12 40 24 30 34" fill="#5e8a4a"/><path d="M12 34 H48 L42 68 H18 Z" fill="#c4572f"/><rect x="10" y="32" width="40" height="7" rx="3" fill="#a8461f"/></svg>
+          <svg class="pot right" viewBox="0 0 60 70" aria-hidden="true"><path d="M30 34 C18 18 14 6 22 2 C28 10 30 22 30 34 C30 22 34 8 42 4 C48 12 40 24 30 34" fill="#5e8a4a"/><path d="M12 34 H48 L42 68 H18 Z" fill="#e0a43b"/><rect x="10" y="32" width="40" height="7" rx="3" fill="#c4862a"/></svg>
+        </div></div>
         <form id="new-chat" class="new-chat">
           <input id="new-chat-email" type="email" placeholder="Start a chat: their email" required />
           <button class="btn primary" type="submit">Start</button>
         </form>
         <p class="muted small">They need a Paalam account first. Share the link with them.</p>
         <section class="family card">
-          <div class="family-head"><h3>Your family</h3><span class="muted small">Tap someone to talk</span></div>
+          <div class="family-head"><h3>Your family</h3><button class="btn small primary" id="open-setup" type="button">Set up for Paati</button></div>
           <div id="family-tree" class="family-tree"></div>
         </section>
+        <div id="word-slot-mobile"></div>
         <section class="word card" id="word-card">
           <div class="family-head"><h3>Word of the day</h3><button class="btn small ghost" id="word-next" type="button">Next ›</button></div>
           <button class="word-face" id="word-face" type="button" aria-label="Tap to see the meaning">
@@ -72,6 +97,14 @@
         </section>
         <h3 class="list-title">Chats</h3>
         <div id="chat-list" class="chat-list"></div>
+      </main>
+    </section>
+
+    <!-- WELCOME (desktop centre when no chat is open) -->
+    <section id="view-welcome" class="view">
+      <main class="page">
+        <div id="hero-slot-desktop"></div>
+        <div id="word-slot-desktop"></div>
       </main>
     </section>
 
@@ -124,6 +157,11 @@
       </header>
       <main class="page">
         <form id="profile-form" class="card form">
+          <fieldset class="mode-pick">
+            <legend>How do you want Paalam to look?</legend>
+            <label class="mode-card"><input type="radio" name="mode" value="simple" /><span class="mode-big">🔊</span><b>Simple</b><small>Big text, a big mic button, and new messages read aloud. Best for grandparents.</small></label>
+            <label class="mode-card"><input type="radio" name="mode" value="full" checked /><span class="mode-big">✨</span><b>Full</b><small>Everything: family, word of the day, Before you call.</small></label>
+          </fieldset>
           <label>Name <input name="name" required /></label>
           <label>Your language <select name="language" class="lang-select"></select></label>
           <label>Your family's language <small class="muted">(for Word of the day)</small>
@@ -138,6 +176,57 @@
         <button class="btn ghost wide" id="sign-out">Sign out</button>
       </main>
     </section>
+  </div>
+
+  <!-- SET UP FOR AN ELDER -->
+  <div id="setup" class="guide hidden" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <div class="guide-card setup-card">
+      <button class="icon-btn close" id="setup-close" aria-label="Close" type="button">✕</button>
+      <div class="setup-chars"><div data-char="thatha"></div><img src="img/paati.webp" alt="" width="700" height="713" /><div data-char="amma"></div></div>
+      <h2 id="setup-title">Set up Paalam for them</h2>
+      <p class="muted">You fill this in. They open the link and tap once. No email or password for them.</p>
+      <form id="setup-form" class="form">
+        <label>Their name <input name="name" required maxlength="60" placeholder="Paati" /></label>
+        <label>Their language <select name="language" class="lang-select"></select></label>
+        <label>Their voice
+          <select name="gender"><option value="Female">Female voice</option><option value="Male">Male voice</option></select>
+        </label>
+        <button class="btn primary wide big" type="submit">Make their invite</button>
+      </form>
+      <div id="setup-result" class="hidden">
+        <img id="setup-qr" class="qr" alt="QR code for the invite link" width="220" height="220" />
+        <input id="setup-link" readonly />
+        <div class="row-actions center">
+          <button class="btn" id="setup-copy" type="button">Copy link</button>
+          <a class="btn primary" id="setup-wa" target="_blank" rel="noopener">Send on WhatsApp</a>
+        </div>
+        <p class="muted small">The link works once, for 7 days, and only opens a chat with you.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- JOIN FROM AN INVITE -->
+  <section id="view-join" class="view join">
+    <div class="guide-card join-card">
+      <img src="img/paati.webp" alt="" width="700" height="713" />
+      <h2 id="join-title">Welcome to Paalam</h2>
+      <p id="join-sub" class="muted"></p>
+      <button class="btn primary wide big" id="join-btn" type="button">Join</button>
+      <p class="muted small" id="join-note"></p>
+    </div>
+  </section>
+
+  <div id="guide" class="guide hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="guide-card">
+      <img src="img/paati.webp" alt="" width="700" height="713" />
+      <h2 id="guide-title" data-t="How to use Paalam">How to use Paalam</h2>
+      <ol>
+        <li><span>👆</span><p data-t="Tap a name to open the chat.">Tap a name to open the chat.</p></li>
+        <li><span>🎤</span><p data-t="Tap the big microphone, speak, then tap it again to send.">Tap the big microphone, speak, then tap it again to send.</p></li>
+        <li><span>🔊</span><p data-t="New messages are read out loud for you.">New messages are read out loud for you.</p></li>
+      </ol>
+      <button class="btn primary wide big" id="guide-ok" type="button" data-t="OK, got it">OK, got it</button>
+    </div>
   </div>
 
   <div id="react-picker" class="react-picker hidden" role="menu">

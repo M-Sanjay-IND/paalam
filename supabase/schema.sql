@@ -158,3 +158,70 @@ grant execute on function public.can_see_message(bigint) to authenticated;
 
 -- The language a person's family speaks (used for Word of the day). Null means "pick from my chats".
 alter table public.profiles add column if not exists native_language text;
+
+-- Invites: a grandchild sets up a family member, who joins with one tap and no email or password.
+-- Needs "Anonymous sign-ins" switched on in Supabase Auth. Each invite works once, for 7 days,
+-- and only opens a chat with the person who made it.
+alter table public.profiles alter column email drop not null;
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, name)
+  values (new.id, lower(new.email),
+          coalesce(new.raw_user_meta_data ->> 'name', split_part(coalesce(new.email, ''), '@', 1), ''))
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
+create table if not exists public.invites (
+  token uuid primary key default gen_random_uuid(),
+  created_by uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 60),
+  relation text not null default '',
+  language text not null,
+  gender text not null default 'Female' check (gender in ('Male', 'Female')),
+  used_by uuid references public.profiles (id) on delete set null,
+  conversation_id uuid references public.conversations (id) on delete set null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '7 days'
+);
+alter table public.invites enable row level security;
+drop policy if exists "invites own" on public.invites;
+create policy "invites own" on public.invites for all to authenticated
+  using (created_by = auth.uid()) with check (created_by = auth.uid() and used_by is null);
+
+-- What the join screen may show before sign-in: only who invited whom, for a valid token.
+create or replace function public.peek_invite(t uuid)
+returns table (inviter text, invitee text, language text)
+language sql stable security definer set search_path = public as $$
+  select p.name, i.name, i.language from public.invites i join public.profiles p on p.id = i.created_by
+  where i.token = t and i.used_by is null and i.expires_at > now();
+$$;
+revoke all on function public.peek_invite(uuid) from public;
+grant execute on function public.peek_invite(uuid) to anon, authenticated;
+
+-- Accept: sets up the new person's profile and opens the one chat with the inviter.
+create or replace function public.accept_invite(t uuid)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  inv public.invites%rowtype;
+  conv uuid;
+begin
+  if me is null then raise exception 'Not signed in'; end if;
+  select * into inv from public.invites where token = t for update;
+  if not found or inv.used_by is not null or inv.expires_at <= now() then
+    raise exception 'This invite has already been used or has expired';
+  end if;
+  if inv.created_by = me then raise exception 'This is your own invite. Send it to them.'; end if;
+  update public.profiles set name = inv.name, language = inv.language, gender = inv.gender where id = me;
+  insert into public.conversations default values returning id into conv;
+  insert into public.members (conversation_id, user_id) values (conv, me), (conv, inv.created_by);
+  update public.invites set used_by = me, conversation_id = conv where token = t;
+  return conv;
+end;
+$$;
+revoke all on function public.accept_invite(uuid) from public, anon;
+grant execute on function public.accept_invite(uuid) to authenticated;
