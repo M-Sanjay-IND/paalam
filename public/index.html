@@ -36,29 +36,26 @@
 
     <!-- TALK -->
     <section id="view-talk" class="view">
-      <div class="talk-head">
-        <button class="btn ghost small" data-go="home">← Back</button>
+      <div class="chat-head">
+        <button class="btn ghost small" data-go="home">←</button>
+        <div class="avatar small" id="talk-avatar">P</div>
         <div>
           <h2 id="talk-title">Talking</h2>
           <p id="talk-langs" class="muted"></p>
         </div>
+        <button class="btn small end" id="end-call">End</button>
       </div>
-      <p class="hint">Put the phone on speaker between you, or keep it on a call. Tap your side, speak, tap again. Paalam says it out loud in the other language.</p>
       <div id="conversation" class="conversation" aria-live="polite"></div>
       <div id="stage" class="stage hidden">
         <span data-step="hear">Hearing</span><span data-step="translate">Translating</span><span data-step="speak">Speaking</span>
       </div>
-      <div class="talk-controls">
-        <button class="mic them" id="mic-them"><span class="dot"></span><span class="who"></span><small></small></button>
-        <button class="mic me" id="mic-me"><span class="dot"></span><span class="who">You</span><small></small></button>
-      </div>
-      <form id="type-form" class="type-form">
-        <select id="type-who" aria-label="Who is typing"><option value="me">You</option><option value="them">Them</option></select>
-        <input id="type-input" placeholder="Or type what to say" autocomplete="off" />
-        <button class="btn" type="submit">Say it</button>
-      </form>
-      <button class="btn primary wide" id="end-call">End call and remember</button>
       <div id="call-summary" class="card hidden"></div>
+      <form id="type-form" class="composer">
+        <select id="type-who" aria-label="Who is speaking"><option value="me">You</option><option value="them">Them</option></select>
+        <input id="type-input" placeholder="Message" autocomplete="off" />
+        <button class="round mic-btn" type="button" id="mic-btn" aria-label="Record a voice message">🎤</button>
+        <button class="round send" type="submit" aria-label="Send">➤</button>
+      </form>
     </section>
 
     <!-- PREP -->

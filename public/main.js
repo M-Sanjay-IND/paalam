@@ -222,11 +222,10 @@ function openTalk() {
   turns = [];
   $("#talk-title").textContent = `Talking with ${m.name}`;
   $("#talk-langs").textContent = `You speak ${LANGS[state.me.myLanguage]} · ${m.name} hears ${LANGS[m.language]}`;
-  $("#mic-them .who").textContent = m.name;
-  $("#mic-them small").textContent = `speaks ${LANGS[m.language]}`;
-  $("#mic-me small").textContent = `speak ${LANGS[state.me.myLanguage]}`;
+  $("#talk-avatar").textContent = m.name[0] || "?";
   $("#type-who").options[1].textContent = m.name;
   $("#type-who").value = "me";
+  $("#type-input").placeholder = `Message in ${LANGS[state.me.myLanguage]}`;
   $("#call-summary").classList.add("hidden");
   $("#end-call").disabled = false;
   renderConversation();
@@ -234,7 +233,7 @@ function openTalk() {
 function renderConversation() {
   const box = $("#conversation");
   if (!turns.length) {
-    box.innerHTML = `<div class="empty">Tap a side and start talking.</div>`;
+    box.innerHTML = `<div class="empty">Type or record a message. Paalam says it aloud in the other language.</div>`;
     return;
   }
   box.innerHTML = turns
@@ -265,13 +264,12 @@ function setStage(step) {
   });
 }
 function setMicsDisabled(on) {
-  $("#mic-me").disabled = on && !$("#mic-me").classList.contains("recording");
-  $("#mic-them").disabled = on && !$("#mic-them").classList.contains("recording");
+  $("#mic-btn").disabled = on && !$("#mic-btn").classList.contains("recording");
 }
 
 async function toggleMic(who) {
   const m = byId(activeId);
-  const btn = who === "me" ? $("#mic-me") : $("#mic-them");
+  const btn = $("#mic-btn");
   if (recorder) {
     if (recorder.who !== who) return;
     const r = recorder;
@@ -291,8 +289,12 @@ async function toggleMic(who) {
     toast("Microphone not available: " + err.message, true);
   }
 }
-$("#mic-me").addEventListener("click", () => toggleMic("me"));
-$("#mic-them").addEventListener("click", () => toggleMic("them"));
+$("#mic-btn").addEventListener("click", () => toggleMic(recorder ? recorder.who : $("#type-who").value));
+$("#type-who").addEventListener("change", () => {
+  const m = byId(activeId);
+  const lang = $("#type-who").value === "me" ? state.me.myLanguage : m.language;
+  $("#type-input").placeholder = `Message in ${LANGS[lang]}`;
+});
 
 function langsFor(who) {
   const m = byId(activeId);
@@ -366,7 +368,7 @@ $("#end-call").addEventListener("click", async () => {
   }
   const btn = $("#end-call");
   btn.disabled = true;
-  btn.textContent = "Remembering what they said…";
+  btn.textContent = "Saving…";
   try {
     const res = await api("remember", {
       member: { name: m.name, relation: m.relation },
@@ -386,7 +388,7 @@ $("#end-call").addEventListener("click", async () => {
     toast(err.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = "End call and remember";
+    btn.textContent = "End";
   }
 });
 
@@ -568,5 +570,4 @@ $("#reset-data").addEventListener("click", () => {
 });
 
 // ---------- start ----------
-if (!state.me.myName) go("settings");
-else go("home");
+go("home");

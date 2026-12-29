@@ -143,3 +143,18 @@ dialog::backdrop { background: rgba(43, 29, 22, 0.45); }
 audio { width: 100%; margin-top: 10px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2b1d16; color: #fff; padding: 10px 16px; border-radius: 12px; max-width: 90vw; font-size: 0.9rem; z-index: 20; box-shadow: var(--shadow); }
 .toast.error { background: var(--danger); }
+
+/* chat layout */
+.chat-head { display: flex; align-items: center; gap: 10px; position: sticky; top: 63px; z-index: 4; background: var(--bg); padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
+.chat-head h2 { font-size: 1.05rem; }
+.chat-head .end { margin-left: auto; color: var(--brand); }
+.avatar.small { width: 40px; height: 40px; font-size: 1rem; }
+#view-talk .conversation { max-height: none; min-height: 55vh; padding: 14px 2px 110px; gap: 14px; }
+.composer { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: min(640px, 100%); display: flex; gap: 8px; align-items: center; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(251,246,239,0.96); border-top: 1px solid var(--line); backdrop-filter: blur(8px); z-index: 6; }
+.composer select { border: 1px solid var(--line); border-radius: 999px; padding: 10px; background: #fff; max-width: 96px; }
+.composer input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; padding: 11px 14px; background: #fff; }
+.round { width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; font-size: 1.1rem; flex: none; }
+.round.send { background: var(--brand); color: #fff; }
+.round.mic-btn { background: var(--them-soft); }
+.round.mic-btn.recording { background: #ff4d4d; color: #fff; animation: pulse 1s infinite; }
+.round:disabled { opacity: 0.5; cursor: wait; }
