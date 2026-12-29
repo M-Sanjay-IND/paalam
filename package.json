@@ -1,0 +1,11 @@
+{
+  "name": "paalam",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Paalam: talk to family in their own language. Built on Sarvam AI speech, translation, voice and chat models.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "node server.mjs"
+  }
+}
