@@ -189,6 +189,14 @@ function heroFamilyLang() {
   if (me.native_language && LANGS[me.native_language]) return me.native_language;
   return chats.map((c) => c.other?.language).find((l) => l && l !== me.language) || me.language;
 }
+// The young person in the city flat matches you: a granddaughter if you picked Female, a grandson otherwise.
+function heroForMe() {
+  const female = me?.gender === "Female";
+  const img = document.querySelector(".hero-scene");
+  if (!img) return;
+  img.src = female ? "img/two-homes-f.webp" : "img/two-homes.webp";
+  img.alt = `A ${female ? "granddaughter" : "grandson"} in a city flat and Paati at home`;
+}
 const heroFetching = new Set();
 async function primeHero() {
   if (!me) return;
@@ -342,6 +350,7 @@ async function enter(user) {
   entering = null;
   subscribe();
   applySimple();
+  heroForMe();
   const firstTime = !localStorage.getItem(`paalam.seen.${me.id}`);
   const wanted = new URLSearchParams(location.search).get("chat");
   if (wanted) {
@@ -428,6 +437,7 @@ $("#profile-form").addEventListener("submit", async (e) => {
   toast("Saved");
   await applySimple();
   primeHero();
+  heroForMe();
   goChats();
   if (isSimple() && !localStorage.getItem(`paalam.guided.${me.id}`)) showGuide();
 });
