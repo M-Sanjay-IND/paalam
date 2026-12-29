@@ -154,6 +154,59 @@ $("#guide-ok").addEventListener("click", () => {
 });
 
 // ---------- the hero comes alive: marigolds and family chatter ----------
+// Each bubble shows a line in your language, with the same line in your family's language under it.
+// Tamil is hand-written; every other language is translated by Mayura once and cached on this device.
+const HERO_LINES = [
+  ["paati", "Did you eat, dear?"],
+  ["grandson", "Coming home for the festival!"],
+  ["thatha", "Studying well?"],
+  ["amma", "Sleep early!"],
+  ["paati", "My knee is better now"],
+  ["grandson", "I miss your cooking!"],
+  ["thatha", "Let's talk on Paalam!"],
+  ["amma", "Call Grandma today?"],
+];
+const HERO_CURATED = {
+  "ta-IN": {
+    "Did you eat, dear?": "சாப்பிட்டியா கண்ணா?",
+    "Coming home for the festival!": "பண்டிகைக்கு வீட்டுக்கு வரேன்!",
+    "Studying well?": "நல்லா படிக்கிறியா?",
+    "Sleep early!": "சீக்கிரம் தூங்கு!",
+    "My knee is better now": "முழங்கால் இப்போ பரவாயில்லை",
+    "I miss your cooking!": "உங்க சமையலை மிஸ் பண்றேன்",
+    "Let's talk on Paalam!": "Paalam-ல பேசலாம்!",
+    "Call Grandma today?": "இன்னைக்கு பாட்டிக்கு கால் பண்ணு",
+  },
+};
+const heroKey = (lang, en) => `paalam.hero.${lang}.${en}`;
+function heroText(en, lang) {
+  if (!lang || lang === "en-IN") return en;
+  return HERO_CURATED[lang]?.[en] || localStorage.getItem(heroKey(lang, en)) || en;
+}
+// The family line follows your family's language, or the language of someone you chat with.
+function heroFamilyLang() {
+  if (!me) return "en-IN";
+  if (me.native_language && LANGS[me.native_language]) return me.native_language;
+  return chats.map((c) => c.other?.language).find((l) => l && l !== me.language) || me.language;
+}
+const heroFetching = new Set();
+async function primeHero() {
+  if (!me) return;
+  for (const lang of new Set([me.language, heroFamilyLang()])) {
+    if (!lang || lang === "en-IN" || HERO_CURATED[lang] || heroFetching.has(lang)) continue;
+    heroFetching.add(lang);
+    await Promise.all(
+      HERO_LINES.map(async ([, en]) => {
+        if (localStorage.getItem(heroKey(lang, en))) return;
+        try {
+          const { translation } = await api("translate", { text: en, from: "en-IN", to: lang });
+          localStorage.setItem(heroKey(lang, en), translation);
+        } catch {}
+      }),
+    );
+    heroFetching.delete(lang);
+  }
+}
 (function heroLife() {
   const g = document.querySelector(".toran .marigolds");
   if (g) {
@@ -167,24 +220,16 @@ $("#guide-ok").addEventListener("click", () => {
     }
     g.innerHTML = html;
   }
-  const lines = [
-    ["paati", "சாப்பிட்டியா கண்ணா?", "Did you eat, dear?"],
-    ["grandson", "Coming home for Pongal!", "பொங்கலுக்கு வீட்டுக்கு வரேன்!"],
-    ["thatha", "நல்லா படிக்கிறியா?", "Studying well?"],
-    ["amma", "சீக்கிரம் தூங்கு!", "Sleep early!"],
-    ["paati", "முழங்கால் இப்போ பரவாயில்லை", "My knee is better now"],
-    ["grandson", "I miss your cooking, Paati", "உங்க சமையலை மிஸ் பண்றேன்"],
-    ["thatha", "Paalam-ல பேசலாம்!", "Let's talk on Paalam!"],
-    ["amma", "Call Paati today?", "இன்னைக்கு பாட்டிக்கு கால் பண்ணு"],
-  ];
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let i = 0;
   function say() {
-    const [who, a, b] = lines[i % lines.length];
+    const [who, en] = HERO_LINES[i % HERO_LINES.length];
+    const top = heroText(en, me?.language || "en-IN");
+    const fam = heroText(en, heroFamilyLang());
     document.querySelectorAll(".speech").forEach((el) => el.classList.remove("on"));
     document.querySelectorAll(`.speech.s-${who}`).forEach((el) => {
-      el.querySelector("b").textContent = a;
-      el.querySelector("span").textContent = b;
+      el.querySelector("b").textContent = top;
+      el.querySelector("span").textContent = fam !== top ? fam : "";
       el.classList.add("on");
     });
     i++;
@@ -290,7 +335,7 @@ async function enter(user) {
     await new Promise((r) => setTimeout(r, 800));
     ({ data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
   }
-  me = profile || { id: user.id, email: user.email, name: user.email.split("@")[0], language: "en-IN", gender: "Male" };
+  me = profile || { id: user.id, email: user.email, name: (user.email || "").split("@")[0], language: "en-IN", gender: "Male" };
   $("#view-auth").classList.remove("active");
   $("#shell").classList.remove("hidden");
   $(".me-avatar").textContent = initial(me.name);
@@ -329,9 +374,42 @@ function openProfile() {
   f.gender.value = me.gender;
   f.native_language.value = me.native_language || "";
   f.mode.value = isSimple() ? "simple" : "full";
-  $("#profile-email").textContent = `Signed in as ${me.email}`;
   show("profile");
+  renderKeepSafe();
 }
+// An invited elder joins without an email. They (or family beside them) can add one later,
+// so the same account and chats can be signed in to again on another phone.
+async function renderKeepSafe() {
+  const { data } = await sb.auth.getUser();
+  const user = data.user;
+  if (!user) return;
+  $("#profile-email").textContent = user.email ? `Signed in as ${user.email}` : "";
+  const box = $("#keep-safe");
+  const needPass = !user.is_anonymous && user.user_metadata?.invited && !user.user_metadata?.has_password;
+  box.classList.toggle("hidden", !user.is_anonymous && !needPass);
+  if (box.classList.contains("hidden")) return;
+  for (const el of box.querySelectorAll("[data-t]")) el.textContent = await tr(el.dataset.t);
+  $("#keep-email-form").classList.toggle("hidden", !user.is_anonymous);
+  $("#keep-pass-form").classList.toggle("hidden", !needPass);
+  const sent = $("#keep-sent");
+  sent.classList.toggle("hidden", !(user.is_anonymous && user.new_email));
+  if (user.is_anonymous && user.new_email) sent.textContent = await tr(`We sent a link to ${user.new_email}. Open it on this phone, then come back here to set a password.`);
+}
+$("#keep-email-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = e.target.elements.email.value.trim();
+  const { error } = await sb.auth.updateUser({ email }, { emailRedirectTo: location.origin });
+  if (error) return toast(/already|registered|exists/i.test(error.message) ? "That email already has a Paalam account. Use another one." : error.message, true);
+  toast(await tr("Link sent. Check your email."));
+  renderKeepSafe();
+});
+$("#keep-pass-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { error } = await sb.auth.updateUser({ password: e.target.elements.password.value, data: { has_password: true } });
+  if (error) return toast(error.message, true);
+  toast(await tr("Password saved. Your chats are safe."));
+  renderKeepSafe();
+});
 $("#open-profile").addEventListener("click", openProfile);
 $("#profile-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -349,6 +427,7 @@ $("#profile-form").addEventListener("submit", async (e) => {
   $(".me-avatar").textContent = initial(me.name);
   toast("Saved");
   await applySimple();
+  primeHero();
   goChats();
   if (isSimple() && !localStorage.getItem(`paalam.guided.${me.id}`)) showGuide();
 });
@@ -378,7 +457,8 @@ function previewText(m) {
 function renderChats() {
   const list = $("#chat-list");
   if (!chats.length) {
-    list.innerHTML = `<div class="empty art"><img src="img/grandson.webp" alt="" width="1200" height="675" /><p>No chats yet. Start one with a family member's email above.</p></div>`;
+    list.innerHTML = `<div class="empty art"><div class="empty-char" data-char="granddaughter"></div><p>No chats yet. Start one with a family member's email above.</p></div>`;
+    mountCharacters(list);
     return;
   }
   list.innerHTML = chats
@@ -535,6 +615,7 @@ function renderFamily() {
   tree.innerHTML = people.length
     ? people.map(node).join("")
     : `<p class="muted small">Your family shows up here once you start a chat or set it up for them.</p>`;
+  primeHero();
 }
 $("#family-tree").addEventListener("click", (e) => {
   const n = e.target.closest("[data-chat]");
@@ -907,7 +988,7 @@ $("#starters").addEventListener("click", async (e) => {
 // ---------- set up for an elder: one-tap invite ----------
 $("#open-setup").addEventListener("click", () => {
   $("#setup-form").reset();
-  $("#setup-form").elements.language.value = "ta-IN";
+  $("#setup-form").elements.language.value = wordLang();
   $("#setup-form").classList.remove("hidden");
   $("#setup-result").classList.add("hidden");
   $("#setup").classList.remove("hidden");
@@ -925,7 +1006,13 @@ $("#setup-form").addEventListener("submit", async (e) => {
   const link = `${location.origin}/?join=${data.token}`;
   $("#setup-link").value = link;
   $("#setup-qr").src = await QRCode.toDataURL(link, { width: 440, margin: 1, color: { dark: "#7a2e1f", light: "#ffffff" } });
-  const msg = `${f.name.value.trim()}, I set up Paalam for you so we can talk in your language. Tap this link once to join: ${link}`;
+  let msg = `${f.name.value.trim()}, I set up Paalam for you so we can talk in your language. Tap this link once to join.`;
+  if (f.language.value !== "en-IN") {
+    try {
+      msg = (await api("translate", { text: msg, from: "en-IN", to: f.language.value })).translation;
+    } catch {}
+  }
+  msg += ` ${link}`;
   $("#setup-wa").href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
   $("#setup-form").classList.add("hidden");
   $("#setup-result").classList.remove("hidden");
@@ -949,8 +1036,22 @@ async function showJoin() {
     $("#join-btn").classList.add("hidden");
     return;
   }
-  $("#join-title").textContent = `Welcome, ${inv.invitee}`;
-  $("#join-sub").textContent = `${inv.inviter} set up Paalam for you. Tap the button once to start talking.`;
+  const title = `Welcome, ${inv.invitee}`;
+  const sub = `${inv.inviter} set up Paalam for you. Tap the button once to start talking.`;
+  $("#join-title").textContent = title;
+  $("#join-sub").textContent = sub;
+  if (inv.language && inv.language !== "en-IN") {
+    // Show the welcome in their own language. Translation needs a session, so start the one-tap one now.
+    try {
+      let { data: sess } = await sb.auth.getSession();
+      if (!sess.session) await sb.auth.signInAnonymously();
+      const to = (text) => api("translate", { text, from: "en-IN", to: inv.language }).then((r) => r.translation);
+      const [t, s, b] = await Promise.all([to(title), to(sub), to("Join")]);
+      $("#join-title").textContent = t;
+      $("#join-sub").textContent = s;
+      $("#join-btn").textContent = b;
+    } catch {}
+  }
 }
 $("#join-btn").addEventListener("click", async () => {
   const btn = $("#join-btn");
@@ -964,6 +1065,7 @@ $("#join-btn").addEventListener("click", async () => {
     const { data: conv, error } = await sb.rpc("accept_invite", { t: joinToken });
     if (error) throw error;
     const { data: u } = await sb.auth.getUser();
+    await sb.auth.updateUser({ data: { invited: true } }).catch(() => {});
     localStorage.setItem(`paalam.simple.${u.user.id}`, "1");
     localStorage.setItem(`paalam.seen.${u.user.id}`, "1");
     history.replaceState(null, "", "/");

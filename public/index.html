@@ -167,11 +167,26 @@
           <label>Your family's language <small class="muted">(for Word of the day)</small>
             <select name="native_language" class="lang-select optional"></select>
           </label>
-          <label>Your voice (what others hear)
-            <select name="gender"><option value="Male">Male voice</option><option value="Female">Female voice</option></select>
-          </label>
+          <fieldset class="gender-pick">
+            <legend>I am <small class="muted">(others hear your messages in a matching voice)</small></legend>
+            <label><input type="radio" name="gender" value="Male" /> Male</label>
+            <label><input type="radio" name="gender" value="Female" /> Female</label>
+          </fieldset>
           <button class="btn primary" type="submit">Save</button>
         </form>
+        <section id="keep-safe" class="card form hidden">
+          <h3 data-t="Keep your chats safe">Keep your chats safe</h3>
+          <p class="muted small" data-t="Add an email and a password so you can sign in again on a new phone. Your chats stay the same.">Add an email and a password so you can sign in again on a new phone. Your chats stay the same.</p>
+          <form id="keep-email-form" class="form">
+            <label><span data-t="Email">Email</span> <input name="email" type="email" required autocomplete="email" /></label>
+            <button class="btn primary" type="submit" data-t="Send me a link">Send me a link</button>
+          </form>
+          <p class="muted small hidden" id="keep-sent"></p>
+          <form id="keep-pass-form" class="form hidden">
+            <label><span data-t="New password">New password</span> <input name="password" type="password" required minlength="6" autocomplete="new-password" /></label>
+            <button class="btn primary" type="submit" data-t="Save password">Save password</button>
+          </form>
+        </section>
         <p class="muted small" id="profile-email"></p>
         <button class="btn ghost wide" id="sign-out">Sign out</button>
       </main>
@@ -182,15 +197,17 @@
   <div id="setup" class="guide hidden" role="dialog" aria-modal="true" aria-labelledby="setup-title">
     <div class="guide-card setup-card">
       <button class="icon-btn close" id="setup-close" aria-label="Close" type="button">✕</button>
-      <div class="setup-chars"><div data-char="thatha"></div><img src="img/paati.webp" alt="" width="700" height="713" /><div data-char="amma"></div></div>
+      <div class="setup-chars"><div data-char="thatha"></div><div data-char="paati"></div><div data-char="grandson"></div><div data-char="amma"></div></div>
       <h2 id="setup-title">Set up Paalam for them</h2>
-      <p class="muted">You fill this in. They open the link and tap once. No email or password for them.</p>
+      <p class="muted">You fill this in. They open the link and tap once. No email or password needed, and they can add one later to keep their chats safe.</p>
       <form id="setup-form" class="form">
         <label>Their name <input name="name" required maxlength="60" placeholder="Paati, Thatha, Amma…" /></label>
         <label>Their language <select name="language" class="lang-select"></select></label>
-        <label>Their voice
-          <select name="gender"><option value="Female">Female voice</option><option value="Male">Male voice</option></select>
-        </label>
+        <fieldset class="gender-pick">
+          <legend>They are <small class="muted">(sets the voice their messages are read in)</small></legend>
+          <label><input type="radio" name="gender" value="Female" checked /> Female</label>
+          <label><input type="radio" name="gender" value="Male" /> Male</label>
+        </fieldset>
         <button class="btn primary wide big" type="submit">Make their invite</button>
       </form>
       <div id="setup-result" class="hidden">
@@ -208,7 +225,7 @@
   <!-- JOIN FROM AN INVITE -->
   <section id="view-join" class="view join">
     <div class="guide-card join-card">
-      <img src="img/paati.webp" alt="" width="700" height="713" />
+      <div class="guide-char" data-char="paati"></div>
       <h2 id="join-title">Welcome to Paalam</h2>
       <p id="join-sub" class="muted"></p>
       <button class="btn primary wide big" id="join-btn" type="button">Join</button>
@@ -218,7 +235,7 @@
 
   <div id="guide" class="guide hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
     <div class="guide-card">
-      <img src="img/paati.webp" alt="" width="700" height="713" />
+      <div class="guide-char" data-char="paati"></div>
       <h2 id="guide-title" data-t="How to use Paalam">How to use Paalam</h2>
       <ol>
         <li><span>👆</span><p data-t="Tap a name to open the chat.">Tap a name to open the chat.</p></li>

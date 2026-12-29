@@ -367,7 +367,7 @@ body.desktop.simple #view-chat .messages { padding-bottom: 22px; }
 /* ---------- how-to guide ---------- */
 .guide { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(43, 29, 22, 0.45); padding: 16px; animation: fade 0.2s ease both; }
 .guide-card { width: min(460px, 100%); background: var(--surface); border-radius: 26px; padding: 22px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25); text-align: center; animation: pop 0.35s ease both; }
-.guide-card img { width: 150px; height: 150px; object-fit: cover; object-position: top; border-radius: 50%; margin-top: -80px; border: 6px solid #fff; box-shadow: var(--shadow); }
+.guide-char { width: 130px; margin: -90px auto 0; }
 .guide-card h2 { font-size: 1.4rem; color: var(--brand); margin: 8px 0 12px; }
 .guide-card ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; text-align: left; }
 .guide-card li { display: flex; gap: 12px; align-items: center; background: #faf2e8; border-radius: 16px; padding: 12px; font-size: 1.1rem; animation: rise 0.4s ease both; }
@@ -379,8 +379,7 @@ body.desktop.simple #view-chat .messages { padding-bottom: 22px; }
 /* ---------- set up and join ---------- */
 #setup .guide-card { position: relative; max-height: 92vh; overflow-y: auto; }
 #setup .close { position: absolute; top: 10px; right: 10px; }
-.setup-chars { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: end; gap: 6px; margin: 0 auto 6px; max-width: 320px; }
-.setup-chars img { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; object-position: top; border-radius: 50%; margin: 0; border: 5px solid #fff; box-shadow: var(--shadow); animation: floaty 6s ease-in-out infinite; }
+.setup-chars { display: grid; grid-template-columns: repeat(4, 1fr); align-items: end; gap: 4px; margin: 0 auto 6px; max-width: 380px; }
 .setup-card .form { margin-top: 12px; }
 .qr { display: block; margin: 10px auto; width: 220px; height: 220px; border-radius: 16px; box-shadow: var(--shadow); animation: pop 0.4s ease both; }
 #setup-link { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px; font-size: 0.85rem; background: #faf2e8; }
@@ -389,3 +388,17 @@ body.desktop.simple #view-chat .messages { padding-bottom: 22px; }
 .join-card h2 { font-size: 1.7rem; }
 .join-card p { font-size: 1.1rem; line-height: 1.45; }
 .join-card .btn.big { font-size: 1.4rem; padding: 20px; }
+
+.char.paati .wave { animation-delay: 0.7s; }
+.char.paati .eyes { animation-delay: 1s; }
+.char.grandson .wave { animation-delay: 2.1s; }
+.char.grandson .eyes { animation-delay: 3s; }
+#keep-safe h3 { margin: 0; }
+.char.granddaughter .wave { animation-delay: 1.8s; }
+.char.granddaughter .eyes { animation-delay: 2.6s; }
+.empty-char { width: 150px; margin: 0 auto 6px; }
+.gender-pick { display: flex; gap: 8px; border: 0; padding: 0; margin: 0; }
+.gender-pick legend { font-size: 0.9rem; margin-bottom: 4px; }
+.gender-pick label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 2px solid var(--line); border-radius: 999px; padding: 10px; cursor: pointer; font-weight: 600; }
+.gender-pick input { accent-color: var(--brand); }
+.gender-pick label:has(input:checked) { border-color: var(--brand); background: #faf2e8; }
