@@ -532,18 +532,13 @@ function renderFamily() {
   const tree = $("#family-tree");
   const people = chats.filter((c) => c.other);
   const node = (c) => `<button class="fam-chip" data-chat="${c.id}"><span class="avatar small">${esc(initial(c.other.name))}</span><span><b>${esc(c.other.name)}</b><small>${esc(LANGS[c.other.language] || "")}</small></span></button>`;
-  const invite = (who) => `<button class="fam-chip invite" data-invite="${who}"><span class="avatar small">+</span><span><b>Add ${who}</b><small>by email</small></span></button>`;
-  tree.innerHTML = people.length ? people.map(node).join("") + invite("someone") : ["Paati", "Thatha", "Amma"].map(invite).join("");
+  tree.innerHTML = people.length
+    ? people.map(node).join("")
+    : `<p class="muted small">Your family shows up here once you start a chat or set it up for them.</p>`;
 }
 $("#family-tree").addEventListener("click", (e) => {
   const n = e.target.closest("[data-chat]");
   if (n) return openChat(n.dataset.chat);
-  const inv = e.target.closest("[data-invite]");
-  if (inv) {
-    const input = $("#new-chat-email");
-    input.focus();
-    input.placeholder = `${inv.dataset.invite}'s email`;
-  }
 });
 
 // ---------- one chat ----------
